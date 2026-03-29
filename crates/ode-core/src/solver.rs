@@ -33,7 +33,7 @@ impl Default for SolverConfig {
         Self {
             method: SolverMethod::default(),
             max_steps: 100_000,
-            vis_cadence_dt: 0.02,
+            vis_cadence_dt: 0.005,
         }
     }
 }
@@ -218,6 +218,7 @@ fn integrate_adaptive(
     let spec = system.spec();
     let (t_start, t_end) = spec.t_span;
     let cadence = config.vis_cadence_dt.max(1e-4);
+    let max_step = cadence;
     let mut trajectory = Trajectory::new(spec.dim, spec.default_axes);
     let mut state = initial.to_vec();
     trajectory.points.push(TimePoint {
@@ -227,7 +228,7 @@ fn integrate_adaptive(
 
     let mut next_sample_t = t_start + cadence;
     let mut t = t_start;
-    let mut step = cadence.max((t_end - t_start) / 1_024.0).max(1e-4);
+    let mut step = max_step.min((t_end - t_start) / 1_024.0).max(1e-4);
     let mut accepted_steps = 0;
     let mut rejected_steps = 0;
     let mut completion = SimCompletionStatus::Complete;
@@ -244,7 +245,7 @@ fn integrate_adaptive(
     let mut y_err = vec![0.0; spec.dim];
 
     while t < t_end && accepted_steps + rejected_steps < config.max_steps {
-        step = step.min(t_end - t);
+        step = step.min(t_end - t).min(max_step);
 
         let error_norm = dormand_prince_step(
             system,
@@ -294,7 +295,7 @@ fn integrate_adaptive(
             } else {
                 (safety * error_norm.powf(-0.2)).clamp(0.2, 5.0)
             };
-            step = (step * scale).max(1e-5);
+            step = (step * scale).clamp(1e-5, max_step);
         } else {
             rejected_steps += 1;
             step = (step * (safety * error_norm.powf(-0.25)).clamp(0.1, 0.5)).max(1e-5);
