@@ -7,6 +7,7 @@ use crate::types::SolverMethod;
 pub fn SolverPanel() -> Element {
     let experiment: ExperimentState = use_context();
     let config = experiment.solver_config.read().clone();
+    let render_tail_time = *experiment.render_tail_time.read();
     let mut experiment_for_method = experiment.clone();
     let mut experiment_for_steps = experiment.clone();
 
@@ -41,6 +42,43 @@ pub fn SolverPanel() -> Element {
                     onchange: move |event| {
                         if let Ok(next) = event.value().parse::<usize>() {
                             experiment_for_steps.set_solver_max_steps(next);
+                        }
+                    }
+                }
+                label { class: "form-label", "Discard t" }
+                {
+                    let mut experiment_for_discard = experiment.clone();
+                    let discard = config.discard_transient_time;
+                    rsx! {
+                        input {
+                            class: "panel-input",
+                            r#type: "number",
+                            min: "0",
+                            step: "0.1",
+                            value: format!("{discard:.2}"),
+                            onchange: move |event| {
+                                if let Ok(next) = event.value().parse::<f64>() {
+                                    experiment_for_discard.set_solver_discard_transient_time(next);
+                                }
+                            }
+                        }
+                    }
+                }
+                label { class: "form-label", "Tail t" }
+                {
+                    let mut experiment_for_tail = experiment.clone();
+                    rsx! {
+                        input {
+                            class: "panel-input",
+                            r#type: "number",
+                            min: "0",
+                            step: "0.1",
+                            value: format!("{render_tail_time:.2}"),
+                            onchange: move |event| {
+                                if let Ok(next) = event.value().parse::<f64>() {
+                                    experiment_for_tail.set_render_tail_time(next);
+                                }
+                            }
                         }
                     }
                 }

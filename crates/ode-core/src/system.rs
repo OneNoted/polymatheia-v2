@@ -21,6 +21,7 @@ pub struct SystemSpec {
     pub state_names: &'static [&'static str],
     pub default_initial: &'static [f64],
     pub default_axes: [usize; 3],
+    pub default_transient_time: f64,
     pub t_span: (f64, f64),
 }
 

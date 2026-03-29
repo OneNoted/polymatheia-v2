@@ -26,7 +26,31 @@ impl Trajectory {
         }
     }
 
-    pub fn pack_for_render(&self, max_points: usize) -> PackedTrajectory {
+    pub fn render_start_index(&self, tail_time: f64) -> usize {
+        if self.points.is_empty() || tail_time <= 0.0 {
+            return 0;
+        }
+
+        let end_t = self.points.last().map(|point| point.t).unwrap_or(0.0);
+        let start_t = end_t - tail_time;
+        self.points
+            .iter()
+            .position(|point| point.t >= start_t)
+            .unwrap_or(self.points.len().saturating_sub(1))
+    }
+
+    pub fn rendered_duration(&self, tail_time: f64) -> f64 {
+        if self.points.is_empty() {
+            return 0.0;
+        }
+
+        let start_index = self.render_start_index(tail_time);
+        let start_t = self.points[start_index].t;
+        let end_t = self.points.last().map(|point| point.t).unwrap_or(start_t);
+        (end_t - start_t).max(0.0)
+    }
+
+    pub fn pack_for_render(&self, max_points: usize, tail_time: f64) -> PackedTrajectory {
         let requested_points = max_points.max(2);
         if self.points.is_empty() {
             return PackedTrajectory {
@@ -37,10 +61,13 @@ impl Trajectory {
             };
         }
 
-        let stride = (self.points.len() / requested_points).max(1);
+        let start_index = self.render_start_index(tail_time);
+        let visible_points = &self.points[start_index..];
+        let stride = (visible_points.len() / requested_points).max(1);
         let sampled = self
             .points
             .iter()
+            .skip(start_index)
             .step_by(stride)
             .map(|point| {
                 [
@@ -145,7 +172,7 @@ mod tests {
             ],
         };
 
-        let packed = trajectory.pack_for_render(10);
+        let packed = trajectory.pack_for_render(10, 0.0);
 
         assert_eq!(packed.point_count, 3);
         assert_eq!(packed.positions.len(), 9);
@@ -166,9 +193,28 @@ mod tests {
                 .collect(),
         };
 
-        let packed = trajectory.pack_for_render(10);
+        let packed = trajectory.pack_for_render(10, 0.0);
 
         assert!(packed.point_count <= 10);
         assert_eq!(packed.positions.len(), packed.point_count * 3);
+    }
+
+    #[test]
+    fn pack_for_render_tail_window_uses_recent_points() {
+        let trajectory = Trajectory {
+            dim: 3,
+            axes: [0, 1, 2],
+            points: (0..20)
+                .map(|index| TimePoint {
+                    t: index as f64,
+                    state: vec![index as f64, 0.0, 0.0],
+                })
+                .collect(),
+        };
+
+        let packed = trajectory.pack_for_render(100, 5.0);
+
+        assert!(packed.point_count <= 6);
+        assert!(trajectory.rendered_duration(5.0) <= 5.0 + 1e-6);
     }
 }

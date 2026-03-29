@@ -250,6 +250,7 @@ const LORENZ_SPEC: SystemSpec = SystemSpec {
     state_names: &["x", "y", "z"],
     default_initial: &[1.0, 1.0, 1.0],
     default_axes: [0, 1, 2],
+    default_transient_time: 5.0,
     t_span: (0.0, 35.0),
 };
 
@@ -265,6 +266,7 @@ const ROSSLER_SPEC: SystemSpec = SystemSpec {
     state_names: &["x", "y", "z"],
     default_initial: &[0.1, 0.0, 0.0],
     default_axes: [0, 1, 2],
+    default_transient_time: 20.0,
     t_span: (0.0, 120.0),
 };
 
@@ -279,6 +281,7 @@ const CHEN_SPEC: SystemSpec = SystemSpec {
     state_names: &["x", "y", "z"],
     default_initial: &[0.1, 0.0, 0.0],
     default_axes: [0, 1, 2],
+    default_transient_time: 8.0,
     t_span: (0.0, 35.0),
 };
 
@@ -294,6 +297,7 @@ const DOUBLE_PENDULUM_SPEC: SystemSpec = SystemSpec {
     state_names: &["theta1", "theta2", "omega1", "omega2"],
     default_initial: &[1.2, -0.4, 0.0, 0.0],
     default_axes: [0, 1, 2],
+    default_transient_time: 0.0,
     t_span: (0.0, 25.0),
 };
 
@@ -308,6 +312,7 @@ const DUFFING_SPEC: SystemSpec = SystemSpec {
     state_names: &["x", "v"],
     default_initial: &[0.2, 0.0],
     default_axes: [0, 1, 0],
+    default_transient_time: 15.0,
     t_span: (0.0, 80.0),
 };
 
@@ -323,6 +328,7 @@ const LOTKA_VOLTERRA_SPEC: SystemSpec = SystemSpec {
     state_names: &["prey", "predator"],
     default_initial: &[10.0, 5.0],
     default_axes: [0, 1, 0],
+    default_transient_time: 0.0,
     t_span: (0.0, 40.0),
 };
 
@@ -337,6 +343,7 @@ const FITZHUGH_NAGUMO_SPEC: SystemSpec = SystemSpec {
     state_names: &["v", "w"],
     default_initial: &[-1.0, 1.0],
     default_axes: [0, 1, 0],
+    default_transient_time: 20.0,
     t_span: (0.0, 80.0),
 };
 

@@ -37,6 +37,7 @@ pub struct ExperimentState {
     pub params: Signal<Vec<f64>>,
     pub initial: Signal<StateVec>,
     pub solver_config: Signal<SolverConfig>,
+    pub render_tail_time: Signal<f64>,
     pub overlay: Signal<Option<OverlaySpec>>,
     pub status: Signal<SimStatus>,
     pub result: Signal<Option<RunResult>>,
@@ -45,6 +46,14 @@ pub struct ExperimentState {
 }
 
 impl ExperimentState {
+    fn solver_defaults_for(system_id: &str) -> SolverConfig {
+        let mut config = SolverConfig::default();
+        if let Some(system) = systems::by_id(system_id) {
+            config.discard_transient_time = system.default_transient_time;
+        }
+        config
+    }
+
     /// Create with Lorenz defaults
     pub fn lorenz_default() -> Self {
         Self {
@@ -52,7 +61,8 @@ impl ExperimentState {
             // sigma, rho, beta
             params: Signal::new(vec![10.0, 28.0, 8.0 / 3.0]),
             initial: Signal::new(vec![1.0, 1.0, 1.0]),
-            solver_config: Signal::new(SolverConfig::default()),
+            solver_config: Signal::new(Self::solver_defaults_for("lorenz")),
+            render_tail_time: Signal::new(0.0),
             overlay: Signal::new(None),
             status: Signal::new(SimStatus::Idle),
             result: Signal::new(None),
@@ -73,6 +83,9 @@ impl ExperimentState {
         self.params
             .set(system.params.iter().map(|param| param.default).collect());
         self.initial.set(system.default_initial.to_vec());
+        let mut next_solver_config = self.solver_config.read().clone();
+        next_solver_config.discard_transient_time = system.default_transient_time;
+        self.solver_config.set(next_solver_config);
         self.status.set(SimStatus::Idle);
         self.result.set(None);
         self.render.set(None);
@@ -89,6 +102,18 @@ impl ExperimentState {
         if let Some(param) = next.get_mut(index) {
             *param = value;
             self.params.set(next);
+            self.status.set(SimStatus::Idle);
+            self.result.set(None);
+            self.render.set(None);
+            self.bump_generation();
+        }
+    }
+
+    pub fn set_initial(&mut self, index: usize, value: f64) {
+        let mut next = self.initial.read().clone();
+        if let Some(component) = next.get_mut(index) {
+            *component = value;
+            self.initial.set(next);
             self.status.set(SimStatus::Idle);
             self.result.set(None);
             self.render.set(None);
@@ -133,6 +158,19 @@ impl ExperimentState {
             self.render.set(None);
             self.bump_generation();
         }
+    }
+
+    pub fn set_solver_discard_transient_time(&mut self, discard_transient_time: f64) {
+        let mut next = self.solver_config.read().clone();
+        next.discard_transient_time = discard_transient_time.max(0.0);
+        self.solver_config.set(next);
+        self.status.set(SimStatus::Idle);
+        self.render.set(None);
+        self.bump_generation();
+    }
+
+    pub fn set_render_tail_time(&mut self, render_tail_time: f64) {
+        self.render_tail_time.set(render_tail_time.max(0.0));
     }
 
     pub fn set_solver_atol(&mut self, atol: f64) {
@@ -206,6 +244,7 @@ impl ExperimentState {
             params: self.params.read().clone(),
             initial: self.initial.read().clone(),
             solver: self.solver_config.read().clone(),
+            render_tail_time: *self.render_tail_time.read(),
             camera_preset: Some(self.system_id.read().clone()),
             overlay: self.overlay.read().clone(),
         }
@@ -231,6 +270,8 @@ impl ExperimentState {
         self.params.set(share_state.params);
         self.initial.set(share_state.initial);
         self.solver_config.set(share_state.solver);
+        self.render_tail_time
+            .set(share_state.render_tail_time.max(0.0));
         self.overlay.set(share_state.overlay);
         self.status.set(SimStatus::Idle);
         self.result.set(None);

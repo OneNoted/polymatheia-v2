@@ -26,6 +26,8 @@ pub struct SolverConfig {
     pub method: SolverMethod,
     pub max_steps: usize,
     pub vis_cadence_dt: f64,
+    #[serde(default = "default_discard_transient_time")]
+    pub discard_transient_time: f64,
 }
 
 impl Default for SolverConfig {
@@ -34,6 +36,7 @@ impl Default for SolverConfig {
             method: SolverMethod::default(),
             max_steps: 100_000,
             vis_cadence_dt: 0.005,
+            discard_transient_time: default_discard_transient_time(),
         }
     }
 }
@@ -135,19 +138,26 @@ fn integrate_fixed(
     let spec = system.spec();
     let (t_start, t_end) = spec.t_span;
     let cadence = config.vis_cadence_dt.max(1e-4);
+    let emit_from_t = (t_start + config.discard_transient_time.max(0.0)).min(t_end);
     let mut state = initial.to_vec();
     let mut trajectory = Trajectory::new(spec.dim, spec.default_axes);
-    trajectory.points.push(TimePoint {
-        t: t_start,
-        state: state.clone(),
-    });
+    if emit_from_t <= t_start {
+        trajectory.points.push(TimePoint {
+            t: t_start,
+            state: state.clone(),
+        });
+    }
 
     let mut k1 = vec![0.0; spec.dim];
     let mut k2 = vec![0.0; spec.dim];
     let mut k3 = vec![0.0; spec.dim];
     let mut k4 = vec![0.0; spec.dim];
     let mut scratch = vec![0.0; spec.dim];
-    let mut next_sample_t = t_start + cadence;
+    let mut next_sample_t = if emit_from_t <= t_start {
+        t_start + cadence
+    } else {
+        emit_from_t
+    };
     let mut t = t_start;
     let mut completion = SimCompletionStatus::Complete;
     let mut accepted_steps = 0;
@@ -218,15 +228,22 @@ fn integrate_adaptive(
     let spec = system.spec();
     let (t_start, t_end) = spec.t_span;
     let cadence = config.vis_cadence_dt.max(1e-4);
+    let emit_from_t = (t_start + config.discard_transient_time.max(0.0)).min(t_end);
     let max_step = cadence;
     let mut trajectory = Trajectory::new(spec.dim, spec.default_axes);
     let mut state = initial.to_vec();
-    trajectory.points.push(TimePoint {
-        t: t_start,
-        state: state.clone(),
-    });
+    if emit_from_t <= t_start {
+        trajectory.points.push(TimePoint {
+            t: t_start,
+            state: state.clone(),
+        });
+    }
 
-    let mut next_sample_t = t_start + cadence;
+    let mut next_sample_t = if emit_from_t <= t_start {
+        t_start + cadence
+    } else {
+        emit_from_t
+    };
     let mut t = t_start;
     let mut step = max_step.min((t_end - t_start) / 1_024.0).max(1e-4);
     let mut accepted_steps = 0;
@@ -482,6 +499,10 @@ fn is_valid_state(state: &[f64]) -> bool {
         .all(|value| value.is_finite() && value.abs() < 1e9)
 }
 
+fn default_discard_transient_time() -> f64 {
+    5.0
+}
+
 #[cfg(target_arch = "wasm32")]
 fn now_ms() -> f64 {
     js_sys::Date::now()
@@ -507,6 +528,7 @@ mod tests {
             method: SolverMethod::Rk4 { dt: 0.01 },
             max_steps: 20_000,
             vis_cadence_dt: 0.02,
+            discard_transient_time: 0.0,
         };
 
         let result = simulate_system(
@@ -541,9 +563,13 @@ mod tests {
 
     #[test]
     fn chen_solver_produces_finite_trajectory() {
-        let result =
-            simulate_system("chen", &[35.0, 3.0, 28.0], &[0.1, 0.0, 0.0], &SolverConfig::default())
-                .expect("chen simulation should succeed");
+        let result = simulate_system(
+            "chen",
+            &[35.0, 3.0, 28.0],
+            &[0.1, 0.0, 0.0],
+            &SolverConfig::default(),
+        )
+        .expect("chen simulation should succeed");
 
         assert!(result.trajectory.points.len() > 100);
         assert!(result

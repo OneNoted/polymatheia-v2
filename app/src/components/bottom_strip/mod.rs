@@ -9,22 +9,24 @@ pub fn BottomStrip() -> Element {
     let experiment: ExperimentState = use_context();
     let system_id = experiment.system_id.read().clone();
     let result = experiment.result.read().clone();
+    let render_tail_time = *experiment.render_tail_time.read();
     let system = systems::by_id(&system_id);
 
     let traces = result
         .as_ref()
         .map(|result| {
             let state_names = system.map(|system| system.state_names).unwrap_or(&[]);
+            let start_index = result.trajectory.render_start_index(render_tail_time);
             (0..state_names.len().min(3))
                 .filter_map(|index| {
-                    trace_polyline(result, index)
+                    trace_polyline(result, index, start_index)
                         .map(|polyline| (state_names[index], index, polyline))
                 })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
 
-    let (time_value, steps_value, wall_value) = match &result {
+    let (sim_time_value, render_time_value, steps_value, wall_value) = match &result {
         Some(result) => (
             format!(
                 "{:.4}",
@@ -35,10 +37,15 @@ pub fn BottomStrip() -> Element {
                     .map(|point| point.t)
                     .unwrap_or(0.0)
             ),
+            format!(
+                "{:.4}",
+                result.trajectory.rendered_duration(render_tail_time)
+            ),
             result.metrics.total_steps.to_string(),
             format!("{:.1} ms", result.metrics.wall_time_ms),
         ),
         None => (
+            "0.0000".to_string(),
             "0.0000".to_string(),
             "0".to_string(),
             "\u{2014}".to_string(),
@@ -88,8 +95,12 @@ pub fn BottomStrip() -> Element {
                     span { class: "readout__value", "{system_id}" }
                 }
                 div { class: "readout",
-                    span { class: "readout__label", "t" }
-                    span { class: "readout__value readout__value--mono", "{time_value}" }
+                    span { class: "readout__label", "Sim t" }
+                    span { class: "readout__value readout__value--mono", "{sim_time_value}" }
+                }
+                div { class: "readout",
+                    span { class: "readout__label", "Render t" }
+                    span { class: "readout__value readout__value--mono", "{render_time_value}" }
                 }
                 div { class: "readout",
                     span { class: "readout__label", "Steps" }
@@ -104,17 +115,19 @@ pub fn BottomStrip() -> Element {
     }
 }
 
-fn trace_polyline(result: &RunResult, state_index: usize) -> Option<String> {
-    if result.trajectory.points.len() < 2 {
+fn trace_polyline(result: &RunResult, state_index: usize, start_index: usize) -> Option<String> {
+    if result.trajectory.points.len().saturating_sub(start_index) < 2 {
         return None;
     }
 
     let point_limit = 220usize;
-    let stride = (result.trajectory.points.len() / point_limit).max(1);
+    let visible_points = &result.trajectory.points[start_index..];
+    let stride = (visible_points.len() / point_limit).max(1);
     let values = result
         .trajectory
         .points
         .iter()
+        .skip(start_index)
         .step_by(stride)
         .filter_map(|point| point.state.get(state_index).copied())
         .collect::<Vec<_>>();

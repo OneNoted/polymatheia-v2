@@ -41,6 +41,8 @@ pub struct ShareState {
     pub params: Vec<f64>,
     pub initial: StateVec,
     pub solver: SolverConfig,
+    #[serde(default)]
+    pub render_tail_time: f64,
     pub camera_preset: Option<String>,
     pub overlay: Option<OverlaySpec>,
 }
