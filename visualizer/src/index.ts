@@ -8,6 +8,7 @@ import {
   setTrajectoryBuffer,
   clearTrajectory,
 } from "./scene/create-scene";
+import { TimeSeriesChart } from "./charts";
 import type {
   OverlayPayload,
   RenderStatus,
@@ -16,6 +17,7 @@ import type {
 } from "./types";
 
 let ctx: SceneContext | null = null;
+let chart: TimeSeriesChart | null = null;
 
 /**
  * Initialize the visualizer on the given canvas element.
@@ -107,6 +109,42 @@ function dispose(): void {
   console.log("[polymatheia] visualizer disposed");
 }
 
+// ── Chart lifecycle ──────────────────────────────────────────────────────
+
+function initChart(canvasId: string): void {
+  if (chart) {
+    chart.dispose();
+    chart = null;
+  }
+  const canvas = document.getElementById(canvasId) as HTMLCanvasElement | null;
+  if (!canvas) {
+    console.error(`[polymatheia] chart canvas #${canvasId} not found`);
+    return;
+  }
+  chart = new TimeSeriesChart(canvas);
+}
+
+function setChartData(
+  buffer: Float32Array,
+  traceCount: number,
+  pointCount: number,
+  traceNames: string[],
+  timeRange: [number, number],
+): void {
+  if (!chart) return;
+  chart.setTraceNames(traceNames);
+  chart.setData({ buffer, traceCount, pointCount, timeRange });
+}
+
+function clearChart(): void {
+  chart?.clear();
+}
+
+function disposeChart(): void {
+  chart?.dispose();
+  chart = null;
+}
+
 // Self-register on window for wasm_bindgen access
 (window as unknown as Record<string, unknown>).__polymatheia = {
   init,
@@ -118,6 +156,10 @@ function dispose(): void {
   clearTrajectory: clearTrajectoryBuffer,
   dispose,
   captureFrame,
+  initChart,
+  setChartData,
+  clearChart,
+  disposeChart,
 };
 
 console.log("[polymatheia] visualizer module loaded");

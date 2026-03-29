@@ -81,6 +81,47 @@ pub fn dispose() {
     let _ = call_method("dispose", &[]);
 }
 
+// ── Chart bridge ────────────────────────────────────────────────────────
+
+pub fn init_chart(canvas_id: &str) {
+    let _ = call_method("initChart", &[JsValue::from_str(canvas_id)]);
+}
+
+pub fn set_chart_data(
+    buffer: &[f32],
+    trace_count: usize,
+    point_count: usize,
+    trace_names: &[&str],
+    time_range: (f64, f64),
+) {
+    let js_buffer = Float32Array::from(buffer);
+    let js_names = js_sys::Array::new();
+    for name in trace_names {
+        js_names.push(&JsValue::from_str(name));
+    }
+    let js_time_range = js_sys::Array::new();
+    js_time_range.push(&JsValue::from_f64(time_range.0));
+    js_time_range.push(&JsValue::from_f64(time_range.1));
+    let _ = call_method(
+        "setChartData",
+        &[
+            js_buffer.into(),
+            JsValue::from_f64(trace_count as f64),
+            JsValue::from_f64(point_count as f64),
+            js_names.into(),
+            js_time_range.into(),
+        ],
+    );
+}
+
+pub fn clear_chart() {
+    let _ = call_method("clearChart", &[]);
+}
+
+pub fn dispose_chart() {
+    let _ = call_method("disposeChart", &[]);
+}
+
 /// Capture the current frame as a base64 PNG data URL
 pub fn capture_frame() -> Option<String> {
     call_method("captureFrame", &[]).ok()?.as_string()

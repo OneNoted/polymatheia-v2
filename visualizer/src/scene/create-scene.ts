@@ -1,6 +1,6 @@
 import { createBuffer, createProgram, createVertexArray, getUniformLocation } from "../core/gl";
 import { OrbitCamera } from "../core/orbit-camera";
-import { clamp, crossVec3, hexToRgba, normalizeVec3, type Vec3 } from "../core/math";
+import { clamp, crossVec3, hexToRgba, normalizeVec3, subVec3, type Vec3 } from "../core/math";
 import { AnimationLoop } from "../util/animation-loop";
 import type { OverlayPayload, RenderVisualsPayload, TrajectoryBounds } from "../types";
 
@@ -199,6 +199,7 @@ void main() {
 const SWARM_POINT_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 in vec4 v_color;
+uniform float u_alpha_scale;
 out vec4 out_color;
 void main() {
   vec2 centered = gl_PointCoord - vec2(0.5);
@@ -207,7 +208,7 @@ void main() {
   if (alpha <= 0.001 || v_color.a <= 0.001) {
     discard;
   }
-  out_color = vec4(v_color.rgb, v_color.a * alpha);
+  out_color = vec4(v_color.rgb, v_color.a * alpha * u_alpha_scale);
 }`;
 
 export function createScene(canvas: HTMLCanvasElement): SceneContext {
@@ -362,7 +363,7 @@ function renderScene(ctx: SceneContext, dt: number): void {
   ctx.gridPass.draw(viewProjection);
   ctx.overlayPass.draw(viewProjection);
   if (ctx.renderVisuals.visualization_mode === "swarm") {
-    ctx.swarmPass.draw(viewProjection);
+    ctx.swarmPass.draw(viewProjection, ctx.camera.getPosition());
   } else {
     ctx.trajectoryPass.draw(viewProjection);
   }
@@ -510,6 +511,17 @@ function lerpNumber(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (
+    (2 * p1) +
+    (-p0 + p2) * t +
+    (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+    (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+  );
+}
+
 function mixRgb(
   a: [number, number, number],
   b: [number, number, number],
@@ -559,6 +571,7 @@ class SwarmPass {
   private readonly orbiterBuffer: WebGLBuffer;
   private readonly pointViewProjectionLocation: WebGLUniformLocation;
   private readonly pointSizeLocation: WebGLUniformLocation;
+  private readonly pointAlphaScaleLocation: WebGLUniformLocation;
   private trailVertexCount = 0;
   private pointVertexCount = 0;
   private orbiterVertexCount = 0;
@@ -597,6 +610,7 @@ class SwarmPass {
       "u_view_projection"
     );
     this.pointSizeLocation = getUniformLocation(gl, this.pointProgram, "u_point_size");
+    this.pointAlphaScaleLocation = getUniformLocation(gl, this.pointProgram, "u_alpha_scale");
 
     this.configureColorBuffer(this.trailVao, this.trailBuffer);
     this.configureColorBuffer(this.pointVao, this.pointBuffer);
@@ -639,31 +653,48 @@ class SwarmPass {
     this.playbackStartedAt = 0;
   }
 
-  draw(viewProjection: Float32Array): void {
+  draw(viewProjection: Float32Array, cameraPosition: Vec3): void {
     if (this.pathPointCount < 2) {
       return;
     }
 
-    this.rebuildGeometry(this.currentPlayhead());
+    this.rebuildGeometry(this.currentPlayhead(), cameraPosition);
 
     if (this.trailVertexCount > 0) {
+      this.gl.depthMask(false);
+      this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
       this.gl.useProgram(this.trailProgram);
       this.gl.uniformMatrix4fv(this.trailViewProjectionLocation, false, viewProjection);
       this.gl.bindVertexArray(this.trailVao);
-      this.gl.drawArrays(this.gl.LINES, 0, this.trailVertexCount);
+      this.gl.drawArrays(this.gl.TRIANGLES, 0, this.trailVertexCount);
+      this.gl.depthMask(true);
     }
 
     if (this.pointVertexCount > 0) {
+      this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
       this.gl.useProgram(this.pointProgram);
       this.gl.uniformMatrix4fv(this.pointViewProjectionLocation, false, viewProjection);
+      this.gl.uniform1f(this.pointAlphaScaleLocation, 0.03);
+      this.gl.uniform1f(this.pointSizeLocation, 10 + this.headGlow * 3.5);
+      this.gl.bindVertexArray(this.pointVao);
+      this.gl.drawArrays(this.gl.POINTS, 0, this.pointVertexCount);
+      this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
+      this.gl.uniform1f(this.pointAlphaScaleLocation, 1.0);
       this.gl.uniform1f(this.pointSizeLocation, 8 + this.headGlow * 4);
       this.gl.bindVertexArray(this.pointVao);
       this.gl.drawArrays(this.gl.POINTS, 0, this.pointVertexCount);
     }
 
     if (this.orbiterVertexCount > 0) {
+      this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
       this.gl.useProgram(this.pointProgram);
       this.gl.uniformMatrix4fv(this.pointViewProjectionLocation, false, viewProjection);
+      this.gl.uniform1f(this.pointAlphaScaleLocation, 0.02);
+      this.gl.uniform1f(this.pointSizeLocation, 5 + this.headGlow * 1.5);
+      this.gl.bindVertexArray(this.orbiterVao);
+      this.gl.drawArrays(this.gl.POINTS, 0, this.orbiterVertexCount);
+      this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
+      this.gl.uniform1f(this.pointAlphaScaleLocation, 1.0);
       this.gl.uniform1f(this.pointSizeLocation, 4 + this.headGlow * 1.5);
       this.gl.bindVertexArray(this.orbiterVao);
       this.gl.drawArrays(this.gl.POINTS, 0, this.orbiterVertexCount);
@@ -723,11 +754,11 @@ class SwarmPass {
     });
   }
 
-  private rebuildGeometry(playhead: number): void {
+  private rebuildGeometry(playhead: number, cameraPosition: Vec3): void {
     const trailVertices: number[] = [];
     const pointVertices: number[] = [];
     const orbiterVertices: number[] = [];
-    const trailSegments = 36;
+    const trailSegments = 96;
     const trailSpan = 0.004 + this.trailDecay * 0.024;
     const motionSeconds = performance.now() * 0.001 * Math.pow(this.playbackSpeed, 1.35);
 
@@ -771,37 +802,53 @@ class SwarmPass {
         clamp(0.36 + this.headGlow * 0.08, 0.22, 0.75)
       );
 
-      for (let segment = 0; segment < trailSegments - 1; segment += 1) {
-        const local0 = segment / (trailSegments - 1);
-        const local1 = (segment + 1) / (trailSegments - 1);
-        const trailT0 = pathT - local0 * effectiveTrailSpan;
-        const trailT1 = pathT - local1 * effectiveTrailSpan;
-        if (trailT1 < 0) {
+      const trailColor = mixRgb(agent.color, paletteColor, 0.82);
+      const ribbonSamples: Array<{ pos: Vec3; alpha: number; halfWidth: number }> = [];
+      for (let segment = 0; segment < trailSegments; segment += 1) {
+        const local = segment / Math.max(trailSegments - 1, 1);
+        const trailT = pathT - local * effectiveTrailSpan;
+        if (trailT < 0) {
           break;
         }
 
-        const pos0 = this.samplePath(trailT0);
-        const pos1 = this.samplePath(Math.max(0, trailT1));
-        const alpha0 = Math.pow(1 - local0, 1.4) * (0.06 + this.headGlow * 0.025);
-        const alpha1 = Math.pow(1 - local1, 1.65) * (0.025 + this.headGlow * 0.018);
-        const trailColor = mixRgb(agent.color, paletteColor, 0.35);
+        ribbonSamples.push({
+          pos: this.samplePath(trailT),
+          alpha: Math.pow(1 - local, 1.22) * (0.08 + this.headGlow * 0.025),
+          halfWidth: 0.014 + (1 - local) * (0.018 + this.headGlow * 0.006),
+        });
+      }
 
-        trailVertices.push(
-          pos0[0],
-          pos0[1],
-          pos0[2],
-          trailColor[0],
-          trailColor[1],
-          trailColor[2],
-          alpha0,
-          pos1[0],
-          pos1[1],
-          pos1[2],
-          trailColor[0],
-          trailColor[1],
-          trailColor[2],
-          alpha1
-        );
+      if (ribbonSamples.length >= 2) {
+        const ribbonFrames = ribbonSamples.map((sample, index) => {
+          const prev = ribbonSamples[Math.max(index - 1, 0)].pos;
+          const next = ribbonSamples[Math.min(index + 1, ribbonSamples.length - 1)].pos;
+          const tangent = normalizeVec3(subVec3(next, prev));
+          const side = this.computeTrailSide(cameraPosition, sample.pos, tangent);
+          const left: Vec3 = [
+            sample.pos[0] - side[0] * sample.halfWidth,
+            sample.pos[1] - side[1] * sample.halfWidth,
+            sample.pos[2] - side[2] * sample.halfWidth,
+          ];
+          const right: Vec3 = [
+            sample.pos[0] + side[0] * sample.halfWidth,
+            sample.pos[1] + side[1] * sample.halfWidth,
+            sample.pos[2] + side[2] * sample.halfWidth,
+          ];
+          return { left, right, alpha: sample.alpha };
+        });
+
+        for (let index = 0; index < ribbonFrames.length - 1; index += 1) {
+          this.pushTrailRibbon(
+            trailVertices,
+            ribbonFrames[index].left,
+            ribbonFrames[index].right,
+            ribbonFrames[index + 1].left,
+            ribbonFrames[index + 1].right,
+            trailColor,
+            ribbonFrames[index].alpha,
+            ribbonFrames[index + 1].alpha
+          );
+        }
       }
     }
 
@@ -823,18 +870,88 @@ class SwarmPass {
       return [0, 0, 0];
     }
 
+    if (this.pathPointCount <= 3) {
+      const scaledIndex = clamp(t, 0, 1) * (this.pathPointCount - 1);
+      const lower = Math.floor(scaledIndex);
+      const upper = Math.min(lower + 1, this.pathPointCount - 1);
+      const mix = scaledIndex - lower;
+      const lowerOffset = lower * 3;
+      const upperOffset = upper * 3;
+
+      return [
+        lerpNumber(this.pathPositions[lowerOffset], this.pathPositions[upperOffset], mix),
+        lerpNumber(this.pathPositions[lowerOffset + 1], this.pathPositions[upperOffset + 1], mix),
+        lerpNumber(this.pathPositions[lowerOffset + 2], this.pathPositions[upperOffset + 2], mix),
+      ];
+    }
+
     const scaledIndex = clamp(t, 0, 1) * (this.pathPointCount - 1);
-    const lower = Math.floor(scaledIndex);
-    const upper = Math.min(lower + 1, this.pathPointCount - 1);
-    const mix = scaledIndex - lower;
-    const lowerOffset = lower * 3;
-    const upperOffset = upper * 3;
+    const index1 = Math.floor(scaledIndex);
+    const index2 = Math.min(index1 + 1, this.pathPointCount - 1);
+    const index0 = Math.max(index1 - 1, 0);
+    const index3 = Math.min(index2 + 1, this.pathPointCount - 1);
+    const mix = scaledIndex - index1;
+    const offset0 = index0 * 3;
+    const offset1 = index1 * 3;
+    const offset2 = index2 * 3;
+    const offset3 = index3 * 3;
 
     return [
-      lerpNumber(this.pathPositions[lowerOffset], this.pathPositions[upperOffset], mix),
-      lerpNumber(this.pathPositions[lowerOffset + 1], this.pathPositions[upperOffset + 1], mix),
-      lerpNumber(this.pathPositions[lowerOffset + 2], this.pathPositions[upperOffset + 2], mix),
+      catmullRom(
+        this.pathPositions[offset0],
+        this.pathPositions[offset1],
+        this.pathPositions[offset2],
+        this.pathPositions[offset3],
+        mix
+      ),
+      catmullRom(
+        this.pathPositions[offset0 + 1],
+        this.pathPositions[offset1 + 1],
+        this.pathPositions[offset2 + 1],
+        this.pathPositions[offset3 + 1],
+        mix
+      ),
+      catmullRom(
+        this.pathPositions[offset0 + 2],
+        this.pathPositions[offset1 + 2],
+        this.pathPositions[offset2 + 2],
+        this.pathPositions[offset3 + 2],
+        mix
+      ),
     ];
+  }
+
+  private computeTrailSide(cameraPosition: Vec3, position: Vec3, tangent: Vec3): Vec3 {
+    let side = crossVec3(normalizeVec3(subVec3(cameraPosition, position)), tangent);
+    let sideLength = Math.hypot(side[0], side[1], side[2]);
+    if (sideLength <= 1e-4) {
+      side = crossVec3([0, 1, 0], tangent);
+      sideLength = Math.hypot(side[0], side[1], side[2]);
+      if (sideLength <= 1e-4) {
+        return [1, 0, 0];
+      }
+    }
+    return [side[0] / sideLength, side[1] / sideLength, side[2] / sideLength];
+  }
+
+  private pushTrailRibbon(
+    trailVertices: number[],
+    left0: Vec3,
+    right0: Vec3,
+    left1: Vec3,
+    right1: Vec3,
+    color: [number, number, number],
+    alpha0: number,
+    alpha1: number
+  ): void {
+    trailVertices.push(
+      left0[0], left0[1], left0[2], color[0], color[1], color[2], alpha0,
+      right0[0], right0[1], right0[2], color[0], color[1], color[2], alpha0,
+      left1[0], left1[1], left1[2], color[0], color[1], color[2], alpha1,
+      right0[0], right0[1], right0[2], color[0], color[1], color[2], alpha0,
+      right1[0], right1[1], right1[2], color[0], color[1], color[2], alpha1,
+      left1[0], left1[1], left1[2], color[0], color[1], color[2], alpha1
+    );
   }
 
   private currentPlayhead(): number {

@@ -11,9 +11,6 @@ pub fn VisualsPanel() -> Element {
 
     rsx! {
         div { class: "solver-panel",
-            div { class: "panel__subheader",
-                "Live viewport controls for pacing, fade, and lifetime heat emphasis."
-            }
             div { class: "form-grid",
                 label { class: "form-label", "Mode" }
                 {

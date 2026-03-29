@@ -15,15 +15,6 @@ pub fn ParameterPanel() -> Element {
 
     rsx! {
         div { class: "parameter-panel",
-            div { class: "panel-toolbar",
-                div { class: "panel__subheader", "Current system defaults can be reset at any time." }
-                button {
-                    r#type: "button",
-                    class: "btn-ghost panel-toolbar__action",
-                    onclick: move |_| experiment_for_reset.reset_current_system(),
-                    "Reset"
-                }
-            }
             for (i, param) in param_specs.iter().enumerate() {
                 {
                     let value = params.get(i).copied().unwrap_or(0.0);
@@ -50,6 +41,13 @@ pub fn ParameterPanel() -> Element {
             }
             if param_specs.is_empty() {
                 div { class: "panel__placeholder", "Select a system" }
+            } else {
+                button {
+                    r#type: "button",
+                    class: "btn-ghost btn-reset",
+                    onclick: move |_| experiment_for_reset.reset_current_system(),
+                    "Reset defaults"
+                }
             }
         }
     }

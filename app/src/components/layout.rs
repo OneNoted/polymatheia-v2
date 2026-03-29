@@ -6,7 +6,6 @@ use crate::state::{ExperimentState, SimStatus};
 
 use super::bottom_strip::BottomStrip;
 use super::center::scene_viewport::SceneViewport;
-use super::center::status_overlay::StatusOverlay;
 use super::left_rail::LeftRail;
 use super::right_rail::RightRail;
 
@@ -90,7 +89,6 @@ pub fn CockpitLayout() -> Element {
             // Center: 3D viewport
             main { class: "cockpit__viewport",
                 SceneViewport {}
-                StatusOverlay {}
             }
 
             // Right rail: parameters + controls

@@ -14,7 +14,6 @@ pub fn InitialConditionsPanel() -> Element {
 
     rsx! {
         div { class: "parameter-panel",
-            div { class: "panel__subheader", "Starting state values for the current trajectory." }
             for (i, label) in state_names.iter().enumerate() {
                 {
                     let value = initial.get(i).copied().unwrap_or(0.0);

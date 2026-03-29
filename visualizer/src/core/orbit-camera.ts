@@ -134,6 +134,10 @@ export class OrbitCamera {
     this.desiredYaw += delta;
   }
 
+  getPosition(): Vec3 {
+    return this.getEye();
+  }
+
   private attach(): void {
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
     this.canvas.addEventListener("pointermove", this.handlePointerMove);
