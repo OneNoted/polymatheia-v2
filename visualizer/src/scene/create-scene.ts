@@ -1,6 +1,6 @@
 import { createBuffer, createProgram, createVertexArray, getUniformLocation } from "../core/gl";
 import { OrbitCamera } from "../core/orbit-camera";
-import { clamp, hexToRgba, type Vec3 } from "../core/math";
+import { clamp, crossVec3, hexToRgba, normalizeVec3, type Vec3 } from "../core/math";
 import { AnimationLoop } from "../util/animation-loop";
 import type { OverlayPayload, RenderVisualsPayload, TrajectoryBounds } from "../types";
 
@@ -13,8 +13,10 @@ export interface SceneContext {
   gridPass: GridPass;
   overlayPass: OverlayPass;
   trajectoryPass: TrajectoryPass;
+  swarmPass: SwarmPass;
   currentPreset: ScenePreset;
   currentBounds: TrajectoryBounds | null;
+  renderVisuals: RenderVisualsPayload;
   status: string;
 }
 
@@ -52,11 +54,16 @@ const COLORMAPS: Record<string, number> = {
 };
 
 const DEFAULT_RENDER_VISUALS: RenderVisualsPayload = {
+  visualization_mode: "trajectory",
+  swarm_particle_count: 96,
   playback_speed: 1.0,
   trail_decay: 0.72,
   heat_contrast: 1.1,
   head_glow: 1.0,
 };
+
+const SWARM_ELECTRIC_BLUE: [number, number, number] = [125 / 255, 249 / 255, 1.0];
+const SWARM_LIGHT_PINK: [number, number, number] = [1.0, 182 / 255, 193 / 255];
 
 const LINE_VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -154,6 +161,55 @@ void main() {
   out_color = vec4(color, alpha);
 }`;
 
+const SWARM_LINE_VERTEX_SHADER = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec4 a_color;
+uniform mat4 u_view_projection;
+out vec4 v_color;
+void main() {
+  v_color = a_color;
+  gl_Position = u_view_projection * vec4(a_position, 1.0);
+}`;
+
+const SWARM_POINT_VERTEX_SHADER = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec4 a_color;
+uniform mat4 u_view_projection;
+uniform float u_point_size;
+out vec4 v_color;
+void main() {
+  v_color = a_color;
+  gl_Position = u_view_projection * vec4(a_position, 1.0);
+  gl_PointSize = u_point_size;
+}`;
+
+const SWARM_COLOR_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+in vec4 v_color;
+out vec4 out_color;
+void main() {
+  if (v_color.a <= 0.001) {
+    discard;
+  }
+  out_color = v_color;
+}`;
+
+const SWARM_POINT_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+in vec4 v_color;
+out vec4 out_color;
+void main() {
+  vec2 centered = gl_PointCoord - vec2(0.5);
+  float dist = length(centered);
+  float alpha = 1.0 - smoothstep(0.18, 0.5, dist);
+  if (alpha <= 0.001 || v_color.a <= 0.001) {
+    discard;
+  }
+  out_color = vec4(v_color.rgb, v_color.a * alpha);
+}`;
+
 export function createScene(canvas: HTMLCanvasElement): SceneContext {
   const gl = canvas.getContext("webgl2", {
     alpha: true,
@@ -173,12 +229,15 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
   const gridPass = new GridPass(gl, 100, 40, -20);
   const overlayPass = new OverlayPass(gl);
   const trajectoryPass = new TrajectoryPass(gl);
+  const swarmPass = new SwarmPass(gl);
   const loop = new AnimationLoop();
   const initialPreset = PRESETS.lorenz;
 
   camera.setLookAt(initialPreset.position, initialPreset.target, false);
   trajectoryPass.setColor(initialPreset.color);
   trajectoryPass.setRenderVisuals(DEFAULT_RENDER_VISUALS);
+  swarmPass.setAccentColor(initialPreset.color);
+  swarmPass.setRenderVisuals(DEFAULT_RENDER_VISUALS);
 
   const resize = () => {
     const parent = canvas.parentElement;
@@ -209,8 +268,10 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
     gridPass,
     overlayPass,
     trajectoryPass,
+    swarmPass,
     currentPreset: initialPreset,
     currentBounds: null,
+    renderVisuals: DEFAULT_RENDER_VISUALS,
     status: "idle",
   };
 
@@ -230,6 +291,7 @@ export function setCameraPreset(
   ctx.currentPreset = preset;
   ctx.camera.setLookAt(preset.position, preset.target, animate);
   ctx.trajectoryPass.setColor(preset.color);
+  ctx.swarmPass.setAccentColor(preset.color);
 }
 
 export function setOverlay(
@@ -250,7 +312,9 @@ export function setRenderVisuals(
   ctx: SceneContext,
   renderVisuals: RenderVisualsPayload | null
 ): void {
-  ctx.trajectoryPass.setRenderVisuals(renderVisuals ?? DEFAULT_RENDER_VISUALS);
+  ctx.renderVisuals = renderVisuals ?? DEFAULT_RENDER_VISUALS;
+  ctx.trajectoryPass.setRenderVisuals(ctx.renderVisuals);
+  ctx.swarmPass.setRenderVisuals(ctx.renderVisuals);
 }
 
 export function setTrajectoryBuffer(
@@ -264,11 +328,13 @@ export function setTrajectoryBuffer(
   const ages = lifetimes instanceof Float32Array ? lifetimes : Float32Array.from(lifetimes);
   ctx.currentBounds = bounds;
   ctx.trajectoryPass.setTrajectory(positions, ages, pointCount);
+  ctx.swarmPass.setTrajectory(positions, ages, pointCount);
 }
 
 export function clearTrajectory(ctx: SceneContext): void {
   ctx.currentBounds = null;
   ctx.trajectoryPass.clear();
+  ctx.swarmPass.clear();
 }
 
 export function disposeScene(ctx: SceneContext): void {
@@ -278,10 +344,14 @@ export function disposeScene(ctx: SceneContext): void {
   ctx.gridPass.dispose();
   ctx.overlayPass.dispose();
   ctx.trajectoryPass.dispose();
+  ctx.swarmPass.dispose();
 }
 
 function renderScene(ctx: SceneContext, dt: number): void {
   const { gl } = ctx;
+  if (ctx.renderVisuals.visualization_mode === "swarm") {
+    ctx.camera.nudgeYaw(dt * 0.015);
+  }
   const aspect = ctx.canvas.width / Math.max(ctx.canvas.height, 1);
   const viewProjection = ctx.camera.update(dt, aspect);
 
@@ -291,7 +361,11 @@ function renderScene(ctx: SceneContext, dt: number): void {
 
   ctx.gridPass.draw(viewProjection);
   ctx.overlayPass.draw(viewProjection);
-  ctx.trajectoryPass.draw(viewProjection);
+  if (ctx.renderVisuals.visualization_mode === "swarm") {
+    ctx.swarmPass.draw(viewProjection);
+  } else {
+    ctx.trajectoryPass.draw(viewProjection);
+  }
 }
 
 class GridPass {
@@ -418,6 +492,365 @@ class OverlayPass {
     this.gl.deleteBuffer(this.buffer);
     this.gl.deleteVertexArray(this.vao);
     this.gl.deleteProgram(this.program);
+  }
+}
+
+interface SwarmAgent {
+  phase: number;
+  color: [number, number, number];
+  orbiterColor: [number, number, number];
+  orbitRadius: number;
+  orbitSpeed: number;
+  orbitAngle: number;
+  orbitBasisA: Vec3;
+  orbitBasisB: Vec3;
+}
+
+function lerpNumber(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function mixRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
+  return [
+    lerpNumber(a[0], b[0], t),
+    lerpNumber(a[1], b[1], t),
+    lerpNumber(a[2], b[2], t),
+  ];
+}
+
+function hashFloat(seed: number): number {
+  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return value - Math.floor(value);
+}
+
+function sampleSwarmPalette(t: number): [number, number, number] {
+  return mixRgb(SWARM_ELECTRIC_BLUE, SWARM_LIGHT_PINK, clamp(t, 0, 1));
+}
+
+function createOrbitBasis(seed: number): [Vec3, Vec3] {
+  const axis = normalizeVec3([
+    hashFloat(seed + 0.1) * 2 - 1,
+    hashFloat(seed + 0.2) * 2 - 1,
+    hashFloat(seed + 0.3) * 2 - 1,
+  ]);
+  let basisA = crossVec3(axis, [1, 0, 0]);
+  if (Math.hypot(basisA[0], basisA[1], basisA[2]) < 1e-4) {
+    basisA = crossVec3(axis, [0, 1, 0]);
+  }
+  basisA = normalizeVec3(basisA);
+  const basisB = normalizeVec3(crossVec3(axis, basisA));
+  return [basisA, basisB];
+}
+
+class SwarmPass {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly trailProgram: WebGLProgram;
+  private readonly trailVao: WebGLVertexArrayObject;
+  private readonly trailBuffer: WebGLBuffer;
+  private readonly trailViewProjectionLocation: WebGLUniformLocation;
+  private readonly pointProgram: WebGLProgram;
+  private readonly pointVao: WebGLVertexArrayObject;
+  private readonly pointBuffer: WebGLBuffer;
+  private readonly orbiterVao: WebGLVertexArrayObject;
+  private readonly orbiterBuffer: WebGLBuffer;
+  private readonly pointViewProjectionLocation: WebGLUniformLocation;
+  private readonly pointSizeLocation: WebGLUniformLocation;
+  private trailVertexCount = 0;
+  private pointVertexCount = 0;
+  private orbiterVertexCount = 0;
+  private pathPositions = new Float32Array(0);
+  private pathPointCount = 0;
+  private accentRgb: [number, number, number] = [0.65, 0.89, 0.63];
+  private playbackSpeed = DEFAULT_RENDER_VISUALS.playback_speed;
+  private trailDecay = DEFAULT_RENDER_VISUALS.trail_decay;
+  private heatContrast = DEFAULT_RENDER_VISUALS.heat_contrast;
+  private headGlow = DEFAULT_RENDER_VISUALS.head_glow;
+  private swarmParticleCount = DEFAULT_RENDER_VISUALS.swarm_particle_count;
+  private agents: SwarmAgent[] = [];
+  private playbackStartedAt = 0;
+  private basePlaybackDurationMs = 4_500;
+  private playbackHoldMs = 1_000;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.trailProgram = createProgram(gl, SWARM_LINE_VERTEX_SHADER, SWARM_COLOR_FRAGMENT_SHADER);
+    this.trailVao = createVertexArray(gl);
+    this.trailBuffer = createBuffer(gl);
+    this.trailViewProjectionLocation = getUniformLocation(
+      gl,
+      this.trailProgram,
+      "u_view_projection"
+    );
+
+    this.pointProgram = createProgram(gl, SWARM_POINT_VERTEX_SHADER, SWARM_POINT_FRAGMENT_SHADER);
+    this.pointVao = createVertexArray(gl);
+    this.pointBuffer = createBuffer(gl);
+    this.orbiterVao = createVertexArray(gl);
+    this.orbiterBuffer = createBuffer(gl);
+    this.pointViewProjectionLocation = getUniformLocation(
+      gl,
+      this.pointProgram,
+      "u_view_projection"
+    );
+    this.pointSizeLocation = getUniformLocation(gl, this.pointProgram, "u_point_size");
+
+    this.configureColorBuffer(this.trailVao, this.trailBuffer);
+    this.configureColorBuffer(this.pointVao, this.pointBuffer);
+    this.configureColorBuffer(this.orbiterVao, this.orbiterBuffer);
+    this.regenerateAgents();
+  }
+
+  setAccentColor(hex: number): void {
+    const rgba = hexToRgba(hex, 1);
+    this.accentRgb = [rgba[0], rgba[1], rgba[2]];
+    this.regenerateAgents();
+  }
+
+  setRenderVisuals(renderVisuals: RenderVisualsPayload): void {
+    this.playbackSpeed = clamp(renderVisuals.playback_speed, 0.25, 4.0);
+    this.trailDecay = clamp(renderVisuals.trail_decay, 0.05, 1.0);
+    this.heatContrast = clamp(renderVisuals.heat_contrast, 0.5, 2.5);
+    this.headGlow = clamp(renderVisuals.head_glow, 0.0, 2.0);
+    const nextCount = Math.round(clamp(renderVisuals.swarm_particle_count, 12, 192));
+    if (nextCount !== this.swarmParticleCount) {
+      this.swarmParticleCount = nextCount;
+      this.regenerateAgents();
+    }
+  }
+
+  setTrajectory(positions: Float32Array, _lifetimes: Float32Array, pointCount: number): void {
+    this.pathPointCount = Math.min(pointCount, Math.floor(positions.length / 3));
+    this.pathPositions = positions.slice(0, this.pathPointCount * 3);
+    this.playbackStartedAt = performance.now();
+    this.basePlaybackDurationMs = clamp(this.pathPointCount * 18, 8_000, 20_000);
+    this.playbackHoldMs = 1_500;
+  }
+
+  clear(): void {
+    this.pathPositions = new Float32Array(0);
+    this.pathPointCount = 0;
+    this.trailVertexCount = 0;
+    this.pointVertexCount = 0;
+    this.orbiterVertexCount = 0;
+    this.playbackStartedAt = 0;
+  }
+
+  draw(viewProjection: Float32Array): void {
+    if (this.pathPointCount < 2) {
+      return;
+    }
+
+    this.rebuildGeometry(this.currentPlayhead());
+
+    if (this.trailVertexCount > 0) {
+      this.gl.useProgram(this.trailProgram);
+      this.gl.uniformMatrix4fv(this.trailViewProjectionLocation, false, viewProjection);
+      this.gl.bindVertexArray(this.trailVao);
+      this.gl.drawArrays(this.gl.LINES, 0, this.trailVertexCount);
+    }
+
+    if (this.pointVertexCount > 0) {
+      this.gl.useProgram(this.pointProgram);
+      this.gl.uniformMatrix4fv(this.pointViewProjectionLocation, false, viewProjection);
+      this.gl.uniform1f(this.pointSizeLocation, 8 + this.headGlow * 4);
+      this.gl.bindVertexArray(this.pointVao);
+      this.gl.drawArrays(this.gl.POINTS, 0, this.pointVertexCount);
+    }
+
+    if (this.orbiterVertexCount > 0) {
+      this.gl.useProgram(this.pointProgram);
+      this.gl.uniformMatrix4fv(this.pointViewProjectionLocation, false, viewProjection);
+      this.gl.uniform1f(this.pointSizeLocation, 4 + this.headGlow * 1.5);
+      this.gl.bindVertexArray(this.orbiterVao);
+      this.gl.drawArrays(this.gl.POINTS, 0, this.orbiterVertexCount);
+    }
+
+    this.gl.bindVertexArray(null);
+  }
+
+  dispose(): void {
+    this.gl.deleteBuffer(this.trailBuffer);
+    this.gl.deleteBuffer(this.pointBuffer);
+    this.gl.deleteBuffer(this.orbiterBuffer);
+    this.gl.deleteVertexArray(this.trailVao);
+    this.gl.deleteVertexArray(this.pointVao);
+    this.gl.deleteVertexArray(this.orbiterVao);
+    this.gl.deleteProgram(this.trailProgram);
+    this.gl.deleteProgram(this.pointProgram);
+  }
+
+  private configureColorBuffer(vao: WebGLVertexArrayObject, buffer: WebGLBuffer): void {
+    this.gl.bindVertexArray(vao);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer);
+    this.gl.enableVertexAttribArray(0);
+    this.gl.vertexAttribPointer(0, 3, this.gl.FLOAT, false, 28, 0);
+    this.gl.enableVertexAttribArray(1);
+    this.gl.vertexAttribPointer(1, 4, this.gl.FLOAT, false, 28, 12);
+    this.gl.bindVertexArray(null);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
+  }
+
+  private regenerateAgents(): void {
+    this.agents = Array.from({ length: this.swarmParticleCount }, (_, index) => {
+      const seed = index + 1;
+      const phase = hashFloat(seed * 1.91);
+      const color = mixRgb(
+        sampleSwarmPalette(hashFloat(seed * 2.17)),
+        this.accentRgb,
+        0.12
+      );
+      const orbiterColor: [number, number, number] = [
+        1 - color[0] * 0.38,
+        1 - color[1] * 0.38,
+        1 - color[2] * 0.38,
+      ];
+      const [orbitBasisA, orbitBasisB] = createOrbitBasis(seed * 3.13);
+
+      return {
+        phase,
+        color,
+        orbiterColor,
+        orbitRadius: 0.08 + hashFloat(seed * 4.31) * 0.12,
+        orbitSpeed: 0.25 + hashFloat(seed * 5.19) * 0.4,
+        orbitAngle: hashFloat(seed * 6.07) * Math.PI * 2,
+        orbitBasisA,
+        orbitBasisB,
+      };
+    });
+  }
+
+  private rebuildGeometry(playhead: number): void {
+    const trailVertices: number[] = [];
+    const pointVertices: number[] = [];
+    const orbiterVertices: number[] = [];
+    const trailSegments = 36;
+    const trailSpan = 0.004 + this.trailDecay * 0.024;
+    const motionSeconds = performance.now() * 0.001 * Math.pow(this.playbackSpeed, 1.35);
+
+    for (const agent of this.agents) {
+      const pathT = (playhead + agent.phase) % 1;
+      const effectiveTrailSpan = Math.min(trailSpan, pathT);
+      const heatT = clamp((pathT - 0.5) * this.heatContrast + 0.5, 0, 1);
+      const paletteColor = sampleSwarmPalette(heatT);
+      const mainColor = mixRgb(mixRgb(agent.color, paletteColor, 0.5), this.accentRgb, 0.08);
+      const headPosition = this.samplePath(pathT);
+      const mainAlpha = clamp(0.52 + this.headGlow * 0.12, 0.32, 0.9);
+      pointVertices.push(
+        headPosition[0],
+        headPosition[1],
+        headPosition[2],
+        mainColor[0],
+        mainColor[1],
+        mainColor[2],
+        mainAlpha
+      );
+
+      const orbitAngle = agent.orbitAngle + motionSeconds * agent.orbitSpeed;
+      const orbitOffset: Vec3 = [
+        agent.orbitRadius *
+          (Math.cos(orbitAngle) * agent.orbitBasisA[0] +
+            Math.sin(orbitAngle) * agent.orbitBasisB[0]),
+        agent.orbitRadius *
+          (Math.cos(orbitAngle) * agent.orbitBasisA[1] +
+            Math.sin(orbitAngle) * agent.orbitBasisB[1]),
+        agent.orbitRadius *
+          (Math.cos(orbitAngle) * agent.orbitBasisA[2] +
+            Math.sin(orbitAngle) * agent.orbitBasisB[2]),
+      ];
+      orbiterVertices.push(
+        headPosition[0] + orbitOffset[0],
+        headPosition[1] + orbitOffset[1],
+        headPosition[2] + orbitOffset[2],
+        agent.orbiterColor[0],
+        agent.orbiterColor[1],
+        agent.orbiterColor[2],
+        clamp(0.36 + this.headGlow * 0.08, 0.22, 0.75)
+      );
+
+      for (let segment = 0; segment < trailSegments - 1; segment += 1) {
+        const local0 = segment / (trailSegments - 1);
+        const local1 = (segment + 1) / (trailSegments - 1);
+        const trailT0 = pathT - local0 * effectiveTrailSpan;
+        const trailT1 = pathT - local1 * effectiveTrailSpan;
+        if (trailT1 < 0) {
+          break;
+        }
+
+        const pos0 = this.samplePath(trailT0);
+        const pos1 = this.samplePath(Math.max(0, trailT1));
+        const alpha0 = Math.pow(1 - local0, 1.4) * (0.06 + this.headGlow * 0.025);
+        const alpha1 = Math.pow(1 - local1, 1.65) * (0.025 + this.headGlow * 0.018);
+        const trailColor = mixRgb(agent.color, paletteColor, 0.35);
+
+        trailVertices.push(
+          pos0[0],
+          pos0[1],
+          pos0[2],
+          trailColor[0],
+          trailColor[1],
+          trailColor[2],
+          alpha0,
+          pos1[0],
+          pos1[1],
+          pos1[2],
+          trailColor[0],
+          trailColor[1],
+          trailColor[2],
+          alpha1
+        );
+      }
+    }
+
+    this.trailVertexCount = trailVertices.length / 7;
+    this.pointVertexCount = pointVertices.length / 7;
+    this.orbiterVertexCount = orbiterVertices.length / 7;
+
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.trailBuffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(trailVertices), this.gl.DYNAMIC_DRAW);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.pointBuffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(pointVertices), this.gl.DYNAMIC_DRAW);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.orbiterBuffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(orbiterVertices), this.gl.DYNAMIC_DRAW);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
+  }
+
+  private samplePath(t: number): Vec3 {
+    if (this.pathPointCount <= 1) {
+      return [0, 0, 0];
+    }
+
+    const scaledIndex = clamp(t, 0, 1) * (this.pathPointCount - 1);
+    const lower = Math.floor(scaledIndex);
+    const upper = Math.min(lower + 1, this.pathPointCount - 1);
+    const mix = scaledIndex - lower;
+    const lowerOffset = lower * 3;
+    const upperOffset = upper * 3;
+
+    return [
+      lerpNumber(this.pathPositions[lowerOffset], this.pathPositions[upperOffset], mix),
+      lerpNumber(this.pathPositions[lowerOffset + 1], this.pathPositions[upperOffset + 1], mix),
+      lerpNumber(this.pathPositions[lowerOffset + 2], this.pathPositions[upperOffset + 2], mix),
+    ];
+  }
+
+  private currentPlayhead(): number {
+    if (this.pathPointCount < 2 || this.playbackStartedAt <= 0) {
+      return 1.0;
+    }
+
+    const playbackRate = Math.pow(this.playbackSpeed, 1.6);
+    const playbackDurationMs = this.basePlaybackDurationMs / playbackRate;
+    const cycleMs = playbackDurationMs + this.playbackHoldMs;
+    const elapsedMs = (performance.now() - this.playbackStartedAt) % cycleMs;
+    if (elapsedMs >= playbackDurationMs) {
+      return 1.0;
+    }
+
+    return clamp(elapsedMs / playbackDurationMs, 0.01, 1.0);
   }
 }
 

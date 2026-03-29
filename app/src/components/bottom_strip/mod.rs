@@ -113,7 +113,7 @@ pub fn BottomStrip() -> Element {
                     span { class: "readout__value readout__value--mono", "{steps_value}" }
                 }
                 div { class: "readout",
-                    span { class: "readout__label", "Particles" }
+                    span { class: "readout__label", "Samples" }
                     span { class: "readout__value readout__value--mono", "{particles_value}" }
                 }
                 div { class: "readout",

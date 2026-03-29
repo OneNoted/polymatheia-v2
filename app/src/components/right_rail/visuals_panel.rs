@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::state::ExperimentState;
+use crate::types::VisualizationMode;
 
 #[component]
 pub fn VisualsPanel() -> Element {
@@ -14,7 +15,26 @@ pub fn VisualsPanel() -> Element {
                 "Live viewport controls for pacing, fade, and lifetime heat emphasis."
             }
             div { class: "form-grid",
-                label { class: "form-label", "Particles" }
+                label { class: "form-label", "Mode" }
+                {
+                    let mut experiment_for_mode = experiment.clone();
+                    let mode_value = match visuals.visualization_mode {
+                        VisualizationMode::Trajectory => "trajectory",
+                        VisualizationMode::Swarm => "swarm",
+                    };
+                    rsx! {
+                        select {
+                            class: "panel-select",
+                            value: mode_value,
+                            onchange: move |event| {
+                                experiment_for_mode.set_visualization_mode(&event.value());
+                            },
+                            option { value: "trajectory", "Trajectory" }
+                            option { value: "swarm", "Orbital Swarm" }
+                        }
+                    }
+                }
+                label { class: "form-label", "Path samples" }
                 {
                     let mut experiment_for_particles = experiment.clone();
                     rsx! {
@@ -28,6 +48,30 @@ pub fn VisualsPanel() -> Element {
                                 if let Ok(next) = event.value().parse::<usize>() {
                                     experiment_for_particles.set_render_particle_count(next);
                                 }
+                            }
+                        }
+                    }
+                }
+                if matches!(visuals.visualization_mode, VisualizationMode::Swarm) {
+                    label { class: "form-label", "Swarm count" }
+                    {
+                        let mut experiment_for_swarm = experiment.clone();
+                        rsx! {
+                            div { class: "range-field",
+                                input {
+                                    class: "panel-range",
+                                    r#type: "range",
+                                    min: "12",
+                                    max: "192",
+                                    step: "4",
+                                    value: visuals.swarm_particle_count.to_string(),
+                                    oninput: move |event| {
+                                        if let Ok(next) = event.value().parse::<usize>() {
+                                            experiment_for_swarm.set_swarm_particle_count(next);
+                                        }
+                                    }
+                                }
+                                span { class: "range-field__value", "{visuals.swarm_particle_count}" }
                             }
                         }
                     }

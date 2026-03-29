@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::systems;
 use crate::types::{
     default_render_particle_count, OverlaySpec, RenderVisuals, RunResult, SolverConfig,
+    VisualizationMode,
 };
 use ode_core::types::{PackedTrajectory, StateVec, MAX_RENDER_POINTS};
 
@@ -190,6 +191,21 @@ impl ExperimentState {
         self.render_visuals.set(next);
     }
 
+    pub fn set_visualization_mode(&mut self, visualization_mode: &str) {
+        let mut next = self.render_visuals.read().clone();
+        next.visualization_mode = match visualization_mode {
+            "swarm" => VisualizationMode::Swarm,
+            _ => VisualizationMode::Trajectory,
+        };
+        self.render_visuals.set(next);
+    }
+
+    pub fn set_swarm_particle_count(&mut self, swarm_particle_count: usize) {
+        let mut next = self.render_visuals.read().clone();
+        next.swarm_particle_count = swarm_particle_count.clamp(12, 192);
+        self.render_visuals.set(next);
+    }
+
     pub fn set_trail_decay(&mut self, trail_decay: f32) {
         let mut next = self.render_visuals.read().clone();
         next.trail_decay = trail_decay.clamp(0.05, 1.0);
@@ -274,7 +290,7 @@ impl ExperimentState {
 
     pub fn share_state(&self) -> crate::types::ShareState {
         crate::types::ShareState {
-            version: 3,
+            version: 4,
             system_id: self.system_id.read().clone(),
             params: self.params.read().clone(),
             initial: self.initial.read().clone(),
@@ -315,6 +331,11 @@ impl ExperimentState {
                 .clamp(2, MAX_RENDER_POINTS),
         );
         self.render_visuals.set(RenderVisuals {
+            visualization_mode: share_state.render_visuals.visualization_mode,
+            swarm_particle_count: share_state
+                .render_visuals
+                .swarm_particle_count
+                .clamp(12, 192),
             playback_speed: share_state.render_visuals.playback_speed.clamp(0.25, 4.0),
             trail_decay: share_state.render_visuals.trail_decay.clamp(0.05, 1.0),
             heat_contrast: share_state.render_visuals.heat_contrast.clamp(0.5, 2.5),

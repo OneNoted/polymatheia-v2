@@ -13,6 +13,14 @@ fn default_playback_speed() -> f32 {
     1.0
 }
 
+fn default_visualization_mode() -> VisualizationMode {
+    VisualizationMode::Trajectory
+}
+
+fn default_swarm_particle_count() -> usize {
+    96
+}
+
 fn default_trail_decay() -> f32 {
     0.72
 }
@@ -26,7 +34,18 @@ fn default_head_glow() -> f32 {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualizationMode {
+    Trajectory,
+    Swarm,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RenderVisuals {
+    #[serde(default = "default_visualization_mode")]
+    pub visualization_mode: VisualizationMode,
+    #[serde(default = "default_swarm_particle_count")]
+    pub swarm_particle_count: usize,
     #[serde(default = "default_playback_speed")]
     pub playback_speed: f32,
     #[serde(default = "default_trail_decay")]
@@ -40,6 +59,8 @@ pub struct RenderVisuals {
 impl Default for RenderVisuals {
     fn default() -> Self {
         Self {
+            visualization_mode: default_visualization_mode(),
+            swarm_particle_count: default_swarm_particle_count(),
             playback_speed: default_playback_speed(),
             trail_decay: default_trail_decay(),
             heat_contrast: default_heat_contrast(),

@@ -6,6 +6,8 @@ export interface OverlayPayload {
 }
 
 export interface RenderVisualsPayload {
+  visualization_mode: "trajectory" | "swarm";
+  swarm_particle_count: number;
   playback_speed: number;
   trail_decay: number;
   heat_contrast: number;

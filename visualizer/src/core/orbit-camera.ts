@@ -130,6 +130,10 @@ export class OrbitCamera {
     return this.viewProjection;
   }
 
+  nudgeYaw(delta: number): void {
+    this.desiredYaw += delta;
+  }
+
   private attach(): void {
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
     this.canvas.addEventListener("pointermove", this.handlePointerMove);
