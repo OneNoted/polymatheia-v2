@@ -5,8 +5,11 @@ export interface OverlayPayload {
   resolution: number;
 }
 
+export type NBodyBodyClass = "star" | "rocky" | "ice" | "gas_giant";
+
 export interface NBodyBodyPayload {
   name: string;
+  body_class: NBodyBodyClass;
   color: string;
   mass: number;
   position: [number, number, number];
@@ -35,6 +38,7 @@ export interface NBodyMetricsPayload {
 
 export interface NBodySimulationResultPayload {
   body_names: string[];
+  body_classes: NBodyBodyClass[];
   body_colors: string[];
   body_masses: number[];
   sample_count: number;

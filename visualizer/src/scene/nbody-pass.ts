@@ -175,18 +175,18 @@ void main() {
   vec3 color;
 
   if (u_layer < 0.5) {
-    // Corona: exponential falloff, warm atmospheric tint
-    alpha = exp(-dist * 3.2) * 0.7;
-    color = mix(base_color, vec3(1.0, 0.96, 0.90), 0.18);
+    // Atmosphere: faint outer halo close to the physical radius
+    alpha = 1.0 - smoothstep(0.32, 0.5, dist);
+    color = mix(base_color, vec3(1.0, 0.96, 0.90), 0.10);
   } else if (u_layer < 1.5) {
-    // Glow: smooth radial falloff
-    alpha = 1.0 - smoothstep(0.1, 0.5, dist);
-    color = mix(base_color, vec3(1.0, 0.98, 0.94), head_boost * 0.12);
+    // Rim glow: light falloff just outside the body disk
+    alpha = 1.0 - smoothstep(0.12, 0.5, dist);
+    color = mix(base_color, vec3(1.0, 0.98, 0.94), head_boost * 0.08);
   } else {
-    // Core: tight bright center with white-hot interior
-    alpha = 1.0 - smoothstep(0.0, 0.35, dist);
-    float core_white = (1.0 - smoothstep(0.0, 0.18, dist)) * 0.42;
-    color = mix(base_color, vec3(1.0, 0.99, 0.95), core_white + head_boost * 0.12);
+    // Core: solid body disk with a subtle hot center
+    alpha = 1.0 - smoothstep(0.0, 0.5, dist);
+    float core_white = (1.0 - smoothstep(0.0, 0.16, dist)) * 0.24;
+    color = mix(base_color, vec3(1.0, 0.99, 0.95), core_white + head_boost * 0.06);
   }
 
   alpha *= head_boost * (0.65 + 0.55 * u_head_glow) * u_alpha_scale;
@@ -287,6 +287,10 @@ export class NBodyPass {
 
   private trailVertexCount = 0;
   private bodyVertexCount = 0;
+  private bodyPositions: Float32Array[] = [];
+  private bodyVelocities: Float64Array[] = [];
+  private bodyColors: Array<[number, number, number]> = [];
+  private bodySizes: number[] = [];
   private playbackSpeed = 1.0;
   private trailDecay = 0.72;
   private heatContrast = 1.0;
@@ -390,11 +394,17 @@ export class NBodyPass {
     }
 
     const trailData: number[] = [];
-    const bodyData: number[] = [];
+    this.bodyPositions = [];
+    this.bodyVelocities = velocities;
+    this.bodyColors = [];
+    this.bodySizes = [];
 
     for (let b = 0; b < scene.body_count; b += 1) {
       const [cr, cg, cb] = hexToRgb(scene.body_colors[b] ?? "#89b4fa");
       const size = scene.body_sizes[b] ?? 1.0;
+      const bodyPositions = new Float32Array(scene.sample_count * 3);
+      this.bodyColors.push([cr, cg, cb]);
+      this.bodySizes.push(size);
 
       for (let s = 0; s < scene.sample_count; s += 1) {
         const base = (s * scene.body_count + b) * 3;
@@ -403,9 +413,10 @@ export class NBodyPass {
         const z = (scene.positions[base + 2] - center[2]) * worldScale;
         const lifetime = scene.lifetimes[s] ?? 0;
         const v = velocities[b][s];
-
-        // Body: position(3) + color(3) + lifetime(1) + size(1) + velocity(1)
-        bodyData.push(x, y, z, cr, cg, cb, lifetime, size, v);
+        const bodyBase = s * 3;
+        bodyPositions[bodyBase] = x;
+        bodyPositions[bodyBase + 1] = y;
+        bodyPositions[bodyBase + 2] = z;
 
         if (s > 0) {
           const prevBase = ((s - 1) * scene.body_count + b) * 3;
@@ -420,21 +431,25 @@ export class NBodyPass {
           trailData.push(x, y, z, cr, cg, cb, lifetime, v);
         }
       }
+
+      this.bodyPositions.push(bodyPositions);
     }
 
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.trailBuffer);
     this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(trailData), this.gl.STATIC_DRAW);
     this.trailVertexCount = trailData.length / 8;
 
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.bodyBuffer);
-    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(bodyData), this.gl.STATIC_DRAW);
-    this.bodyVertexCount = bodyData.length / 9;
+    this.bodyVertexCount = scene.body_count;
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
   }
 
   clear(): void {
     this.trailVertexCount = 0;
     this.bodyVertexCount = 0;
+    this.bodyPositions = [];
+    this.bodyVelocities = [];
+    this.bodyColors = [];
+    this.bodySizes = [];
     this.sampleCount = 0;
     this.playbackStartedAt = 0;
   }
@@ -483,6 +498,7 @@ export class NBodyPass {
 
     // --- Body rendering: 3-layer stellar compositing ---
     if (this.bodyVertexCount > 0) {
+      this.updateBodyBuffer(playhead);
       gl.useProgram(this.bodyProgram);
       gl.uniformMatrix4fv(this.bodyViewProjectionLoc, false, viewProjection);
       gl.uniform1f(this.bodyPlayheadLoc, playhead);
@@ -490,23 +506,23 @@ export class NBodyPass {
       gl.uniform1f(this.bodyHeatContrastLoc, this.heatContrast);
       gl.bindVertexArray(this.bodyVao);
 
-      // Corona: large, faint, exponential atmospheric haze
+      // Atmosphere: slightly larger than the physical body radius
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      gl.uniform1f(this.bodyPointScaleLoc, 14 + this.headGlow * 4);
-      gl.uniform1f(this.bodyAlphaScaleLoc, 0.02);
+      gl.uniform1f(this.bodyPointScaleLoc, 1.8 + this.headGlow * 0.15);
+      gl.uniform1f(this.bodyAlphaScaleLoc, 0.05);
       gl.uniform1f(this.bodyLayerLoc, 0.0);
       gl.drawArrays(gl.POINTS, 0, this.bodyVertexCount);
 
-      // Glow: medium, radial star glow
-      gl.uniform1f(this.bodyPointScaleLoc, 7 + this.headGlow * 2.2);
-      gl.uniform1f(this.bodyAlphaScaleLoc, 0.12);
+      // Rim glow: close to the disk edge
+      gl.uniform1f(this.bodyPointScaleLoc, 1.28 + this.headGlow * 0.08);
+      gl.uniform1f(this.bodyAlphaScaleLoc, 0.10);
       gl.uniform1f(this.bodyLayerLoc, 1.0);
       gl.drawArrays(gl.POINTS, 0, this.bodyVertexCount);
 
-      // Core: small, bright, white-hot center
+      // Core: actual visible body radius
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.uniform1f(this.bodyPointScaleLoc, 3.2 + this.headGlow * 1.1);
-      gl.uniform1f(this.bodyAlphaScaleLoc, 0.8);
+      gl.uniform1f(this.bodyPointScaleLoc, 1.0);
+      gl.uniform1f(this.bodyAlphaScaleLoc, 1.0);
       gl.uniform1f(this.bodyLayerLoc, 2.0);
       gl.drawArrays(gl.POINTS, 0, this.bodyVertexCount);
 
@@ -581,6 +597,39 @@ export class NBodyPass {
     gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 36, 32);
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  private updateBodyBuffer(playhead: number): void {
+    if (this.bodyVertexCount === 0 || this.sampleCount < 2) {
+      return;
+    }
+
+    const samplePosition = playhead * (this.sampleCount - 1);
+    const sampleIndex = Math.floor(samplePosition);
+    const nextIndex = Math.min(sampleIndex + 1, this.sampleCount - 1);
+    const sampleT = samplePosition - sampleIndex;
+    const bodyData: number[] = [];
+
+    for (let bodyIndex = 0; bodyIndex < this.bodyVertexCount; bodyIndex += 1) {
+      const positions = this.bodyPositions[bodyIndex];
+      const color = this.bodyColors[bodyIndex] ?? [0.65, 0.72, 0.98];
+      const size = this.bodySizes[bodyIndex] ?? 1.0;
+      const velocities = this.bodyVelocities[bodyIndex];
+      const base = sampleIndex * 3;
+      const nextBase = nextIndex * 3;
+
+      const x = positions[base] + (positions[nextBase] - positions[base]) * sampleT;
+      const y = positions[base + 1] + (positions[nextBase + 1] - positions[base + 1]) * sampleT;
+      const z = positions[base + 2] + (positions[nextBase + 2] - positions[base + 2]) * sampleT;
+      const velocity =
+        velocities[sampleIndex] + (velocities[nextIndex] - velocities[sampleIndex]) * sampleT;
+
+      bodyData.push(x, y, z, color[0], color[1], color[2], playhead, size, velocity);
+    }
+
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.bodyBuffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(bodyData), this.gl.DYNAMIC_DRAW);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
   }
 
   private currentPlayhead(): number {

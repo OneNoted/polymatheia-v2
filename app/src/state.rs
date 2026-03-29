@@ -1,6 +1,8 @@
 use dioxus::prelude::*;
 
-use crate::nbody::{default_nbody_config, nbody_template};
+use crate::nbody::{
+    body_class_default_color, body_class_from_id, default_nbody_config, nbody_template,
+};
 use crate::systems;
 use crate::types::{
     default_render_particle_count, NBodyConfig, NBodyRenderPayload, NBodyRunResult, OverlaySpec,
@@ -313,6 +315,15 @@ impl ExperimentState {
         self.update_nbody(|next| {
             if let Some(body) = next.bodies.get_mut(index) {
                 body.color = color.to_string();
+            }
+        });
+    }
+
+    pub fn set_nbody_body_class(&mut self, index: usize, body_class_id: &str) {
+        self.update_nbody(|next| {
+            if let Some(body) = next.bodies.get_mut(index) {
+                body.body_class = body_class_from_id(body_class_id);
+                body.color = body_class_default_color(&body.body_class).to_string();
             }
         });
     }

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::nbody::{
-    default_body, default_nbody_config, MAX_NBODY_BODIES, MIN_NBODY_BODIES,
+    default_body, default_nbody_config, render_radius_for_body, MAX_NBODY_BODIES, MIN_NBODY_BODIES,
     N_BODY_CUSTOM_TEMPLATE_ID,
 };
 
@@ -74,9 +74,44 @@ impl Default for RenderVisuals {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NBodyBodyClass {
+    Star,
+    Rocky,
+    Ice,
+    GasGiant,
+}
+
+impl NBodyBodyClass {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Star => "star",
+            Self::Rocky => "rocky",
+            Self::Ice => "ice",
+            Self::GasGiant => "gas_giant",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Star => "Star",
+            Self::Rocky => "Rocky",
+            Self::Ice => "Ice",
+            Self::GasGiant => "Gas Giant",
+        }
+    }
+}
+
+fn default_nbody_body_class() -> NBodyBodyClass {
+    NBodyBodyClass::Rocky
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NBodyBody {
     pub name: String,
+    #[serde(default = "default_nbody_body_class")]
+    pub body_class: NBodyBodyClass,
     pub color: String,
     pub mass: f64,
     pub position: [f64; 3],
@@ -180,6 +215,7 @@ pub struct NBodyMetrics {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NBodyRunResult {
     pub body_names: Vec<String>,
+    pub body_classes: Vec<NBodyBodyClass>,
     pub body_colors: Vec<String>,
     pub body_masses: Vec<f64>,
     pub sample_count: usize,
@@ -196,6 +232,7 @@ impl NBodyRunResult {
         }
 
         if self.body_names.len() != self.body_count
+            || self.body_classes.len() != self.body_count
             || self.body_colors.len() != self.body_count
             || self.body_masses.len() != self.body_count
         {
@@ -227,16 +264,11 @@ impl NBodyRunResult {
             .iter()
             .map(|time| ((*time - start_t) / duration).clamp(0.0, 1.0) as f32)
             .collect::<Vec<_>>();
-        let max_mass = self
-            .body_masses
-            .iter()
-            .copied()
-            .fold(0.0_f64, f64::max)
-            .max(1e-6);
         let body_sizes = self
             .body_masses
             .iter()
-            .map(|mass| (0.75 + 1.8 * (mass / max_mass).powf(1.0 / 3.0)) as f32)
+            .zip(self.body_classes.iter())
+            .map(|(mass, body_class)| render_radius_for_body(body_class, *mass))
             .collect::<Vec<_>>();
 
         NBodyRenderPayload {
@@ -344,7 +376,7 @@ pub struct ShareState {
 
 #[cfg(test)]
 mod tests {
-    use super::{NBodyConfig, NBodyRunResult, ShareState, SolverConfig};
+    use super::{NBodyBodyClass, NBodyConfig, NBodyRunResult, ShareState, SolverConfig};
 
     #[test]
     fn nbody_config_rejects_invalid_body_count() {
@@ -361,6 +393,7 @@ mod tests {
     fn nbody_result_validation_checks_buffer_lengths() {
         let result = NBodyRunResult {
             body_names: vec!["A".to_string(), "B".to_string()],
+            body_classes: vec![NBodyBodyClass::Rocky, NBodyBodyClass::Rocky],
             body_colors: vec!["#fff".to_string(), "#000".to_string()],
             body_masses: vec![1.0, 1.0],
             sample_count: 2,
@@ -399,5 +432,69 @@ mod tests {
         assert_eq!(decoded.system_id, "nbody-gpu");
         assert!(decoded.nbody.is_some());
         assert_eq!(decoded.version, 5);
+        assert_eq!(
+            decoded
+                .nbody
+                .expect("nbody payload should exist")
+                .bodies
+                .first()
+                .map(|body| body.body_class.clone()),
+            Some(NBodyBodyClass::Star)
+        );
+    }
+
+    #[test]
+    fn pack_for_render_scales_body_size_with_mass() {
+        let result = NBodyRunResult {
+            body_names: vec!["Small".to_string(), "Large".to_string()],
+            body_classes: vec![NBodyBodyClass::Rocky, NBodyBodyClass::Rocky],
+            body_colors: vec!["#fff".to_string(), "#000".to_string()],
+            body_masses: vec![1.0, 8.0],
+            sample_count: 2,
+            body_count: 2,
+            times: vec![0.0, 1.0],
+            positions: vec![0.0; 12],
+            metrics: Default::default(),
+        };
+
+        let packed = result.pack_for_render();
+
+        assert!(packed.body_sizes[1] > packed.body_sizes[0]);
+    }
+
+    #[test]
+    fn pack_for_render_respects_body_class_density() {
+        let result = NBodyRunResult {
+            body_names: vec![
+                "Star".to_string(),
+                "Rocky".to_string(),
+                "Ice".to_string(),
+                "Gas".to_string(),
+            ],
+            body_classes: vec![
+                NBodyBodyClass::Star,
+                NBodyBodyClass::Rocky,
+                NBodyBodyClass::Ice,
+                NBodyBodyClass::GasGiant,
+            ],
+            body_colors: vec![
+                "#fff".to_string(),
+                "#fff".to_string(),
+                "#fff".to_string(),
+                "#fff".to_string(),
+            ],
+            body_masses: vec![1.0, 1.0, 1.0, 1.0],
+            sample_count: 2,
+            body_count: 4,
+            times: vec![0.0, 1.0],
+            positions: vec![0.0; 24],
+            metrics: Default::default(),
+        };
+
+        let packed = result.pack_for_render();
+
+        assert!(packed.body_sizes[3] > packed.body_sizes[0]);
+        assert!(packed.body_sizes[0] > packed.body_sizes[2]);
+        assert!(packed.body_sizes[2] > packed.body_sizes[1]);
     }
 }

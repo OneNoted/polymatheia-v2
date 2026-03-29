@@ -1,6 +1,9 @@
 use dioxus::prelude::*;
 
-use crate::nbody::{MIN_NBODY_BODIES, N_BODY_CUSTOM_TEMPLATE_ID, N_BODY_TEMPLATES};
+use crate::nbody::{
+    body_class_density, render_radius_for_body, MIN_NBODY_BODIES, N_BODY_BODY_CLASSES,
+    N_BODY_CUSTOM_TEMPLATE_ID, N_BODY_TEMPLATES,
+};
 use crate::state::ExperimentState;
 
 const AXES: [(&str, usize); 3] = [("x", 0), ("y", 1), ("z", 2)];
@@ -141,6 +144,8 @@ pub fn NBodyPanel() -> Element {
                 for (index, body) in nbody.bodies.iter().enumerate() {
                     {
                         let can_remove = body_count > MIN_NBODY_BODIES;
+                        let density = body_class_density(&body.body_class);
+                        let derived_radius = render_radius_for_body(&body.body_class, body.mass);
                         let mut experiment_for_remove = experiment.clone();
                         rsx! {
                             div { class: "rail-section",
@@ -167,6 +172,26 @@ pub fn NBodyPanel() -> Element {
                                                 value: name,
                                                 onchange: move |event| {
                                                     experiment_for_name.set_nbody_body_name(index, &event.value());
+                                                }
+                                            }
+                                        }
+                                    }
+                                    label { class: "form-label", "Class" }
+                                    {
+                                        let mut experiment_for_class = experiment.clone();
+                                        let class_value = body.body_class.as_str();
+                                        rsx! {
+                                            select {
+                                                class: "panel-select",
+                                                value: class_value,
+                                                onchange: move |event| {
+                                                    experiment_for_class.set_nbody_body_class(index, &event.value());
+                                                },
+                                                for body_class in N_BODY_BODY_CLASSES {
+                                                    option {
+                                                        value: body_class.as_str(),
+                                                        "{body_class.label()}"
+                                                    }
                                                 }
                                             }
                                         }
@@ -203,6 +228,14 @@ pub fn NBodyPanel() -> Element {
                                                 }
                                             }
                                         }
+                                    }
+                                    label { class: "form-label", "Density" }
+                                    div { class: "panel__placeholder",
+                                        {format!("{density:.2}")}
+                                    }
+                                    label { class: "form-label", "Render radius" }
+                                    div { class: "panel__placeholder",
+                                        {format!("{derived_radius:.2}")}
                                     }
                                     label { class: "form-label", "Position" }
                                     div { class: "form-grid",

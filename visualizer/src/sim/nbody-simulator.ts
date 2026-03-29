@@ -508,6 +508,7 @@ async function simulateNBodyGpu(
 
   return {
     body_names: config.bodies.map((body) => body.name),
+    body_classes: config.bodies.map((body) => body.body_class),
     body_colors: config.bodies.map((body) => body.color),
     body_masses: config.bodies.map((body) => body.mass),
     sample_count: sampleCount,
@@ -620,6 +621,7 @@ function simulateNBodyCpu(config: NBodyConfigPayload): NBodySimulationResultPayl
 
   return {
     body_names: config.bodies.map((body) => body.name),
+    body_classes: config.bodies.map((body) => body.body_class),
     body_colors: config.bodies.map((body) => body.color),
     body_masses: config.bodies.map((body) => body.mass),
     sample_count: sampleCount,
