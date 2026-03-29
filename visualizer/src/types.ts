@@ -5,6 +5,13 @@ export interface OverlayPayload {
   resolution: number;
 }
 
+export interface RenderVisualsPayload {
+  playback_speed: number;
+  trail_decay: number;
+  heat_contrast: number;
+  head_glow: number;
+}
+
 export interface TrajectoryBounds {
   min: [number, number, number];
   max: [number, number, number];

@@ -1,7 +1,9 @@
 use dioxus::prelude::*;
 
 use crate::systems;
-use crate::types::{default_render_particle_count, OverlaySpec, RunResult, SolverConfig};
+use crate::types::{
+    default_render_particle_count, OverlaySpec, RenderVisuals, RunResult, SolverConfig,
+};
 use ode_core::types::{PackedTrajectory, StateVec, MAX_RENDER_POINTS};
 
 /// Simulation lifecycle status
@@ -39,6 +41,7 @@ pub struct ExperimentState {
     pub solver_config: Signal<SolverConfig>,
     pub render_tail_time: Signal<f64>,
     pub render_particle_count: Signal<usize>,
+    pub render_visuals: Signal<RenderVisuals>,
     pub overlay: Signal<Option<OverlaySpec>>,
     pub status: Signal<SimStatus>,
     pub result: Signal<Option<RunResult>>,
@@ -65,6 +68,7 @@ impl ExperimentState {
             solver_config: Signal::new(Self::solver_defaults_for("lorenz")),
             render_tail_time: Signal::new(0.0),
             render_particle_count: Signal::new(default_render_particle_count()),
+            render_visuals: Signal::new(RenderVisuals::default()),
             overlay: Signal::new(None),
             status: Signal::new(SimStatus::Idle),
             result: Signal::new(None),
@@ -180,6 +184,30 @@ impl ExperimentState {
             .set(render_particle_count.clamp(2, MAX_RENDER_POINTS));
     }
 
+    pub fn set_playback_speed(&mut self, playback_speed: f32) {
+        let mut next = self.render_visuals.read().clone();
+        next.playback_speed = playback_speed.clamp(0.25, 4.0);
+        self.render_visuals.set(next);
+    }
+
+    pub fn set_trail_decay(&mut self, trail_decay: f32) {
+        let mut next = self.render_visuals.read().clone();
+        next.trail_decay = trail_decay.clamp(0.05, 1.0);
+        self.render_visuals.set(next);
+    }
+
+    pub fn set_heat_contrast(&mut self, heat_contrast: f32) {
+        let mut next = self.render_visuals.read().clone();
+        next.heat_contrast = heat_contrast.clamp(0.5, 2.5);
+        self.render_visuals.set(next);
+    }
+
+    pub fn set_head_glow(&mut self, head_glow: f32) {
+        let mut next = self.render_visuals.read().clone();
+        next.head_glow = head_glow.clamp(0.0, 2.0);
+        self.render_visuals.set(next);
+    }
+
     pub fn set_solver_atol(&mut self, atol: f64) {
         let mut next = self.solver_config.read().clone();
         match &mut next.method {
@@ -246,13 +274,14 @@ impl ExperimentState {
 
     pub fn share_state(&self) -> crate::types::ShareState {
         crate::types::ShareState {
-            version: 2,
+            version: 3,
             system_id: self.system_id.read().clone(),
             params: self.params.read().clone(),
             initial: self.initial.read().clone(),
             solver: self.solver_config.read().clone(),
             render_tail_time: *self.render_tail_time.read(),
             render_particle_count: *self.render_particle_count.read(),
+            render_visuals: self.render_visuals.read().clone(),
             camera_preset: Some(self.system_id.read().clone()),
             overlay: self.overlay.read().clone(),
         }
@@ -285,6 +314,12 @@ impl ExperimentState {
                 .render_particle_count
                 .clamp(2, MAX_RENDER_POINTS),
         );
+        self.render_visuals.set(RenderVisuals {
+            playback_speed: share_state.render_visuals.playback_speed.clamp(0.25, 4.0),
+            trail_decay: share_state.render_visuals.trail_decay.clamp(0.05, 1.0),
+            heat_contrast: share_state.render_visuals.heat_contrast.clamp(0.5, 2.5),
+            head_glow: share_state.render_visuals.head_glow.clamp(0.0, 2.0),
+        });
         self.overlay.set(share_state.overlay);
         self.status.set(SimStatus::Idle);
         self.result.set(None);

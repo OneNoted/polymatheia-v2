@@ -4,10 +4,16 @@ import {
   SceneContext,
   setCameraPreset,
   setOverlay,
+  setRenderVisuals,
   setTrajectoryBuffer,
   clearTrajectory,
 } from "./scene/create-scene";
-import type { OverlayPayload, RenderStatus, TrajectoryBounds } from "./types";
+import type {
+  OverlayPayload,
+  RenderStatus,
+  RenderVisualsPayload,
+  TrajectoryBounds,
+} from "./types";
 
 let ctx: SceneContext | null = null;
 
@@ -55,6 +61,14 @@ function updateOverlayState(overlay: OverlayPayload | null): void {
   setOverlay(ctx, overlay);
 }
 
+function updateRenderVisualsState(renderVisuals: RenderVisualsPayload | null): void {
+  if (!ctx) {
+    console.warn("[polymatheia] setRenderVisuals before init, ignoring");
+    return;
+  }
+  setRenderVisuals(ctx, renderVisuals);
+}
+
 function updateTrajectoryBuffer(
   buffer: Float32Array | ArrayLike<number>,
   lifetimes: Float32Array | ArrayLike<number>,
@@ -99,6 +113,7 @@ function dispose(): void {
   setStatus,
   setCameraPreset: updateCameraPreset,
   setOverlay: updateOverlayState,
+  setRenderVisuals: updateRenderVisualsState,
   setTrajectoryBuffer: updateTrajectoryBuffer,
   clearTrajectory: clearTrajectoryBuffer,
   dispose,

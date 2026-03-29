@@ -55,6 +55,15 @@ pub fn use_visualizer(canvas_id: &str) {
             return;
         }
 
+        let render_visuals = experiment.render_visuals.read().clone();
+        bridge::set_render_visuals(&render_visuals);
+    });
+
+    use_effect(move || {
+        if !*init_done.read() {
+            return;
+        }
+
         let packed = experiment.render.read().clone();
         bridge::set_trajectory_buffer(packed.as_ref());
     });

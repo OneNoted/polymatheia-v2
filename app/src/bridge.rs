@@ -1,7 +1,7 @@
 use js_sys::{Float32Array, Function, Reflect};
 use wasm_bindgen::JsValue;
 
-use crate::types::OverlaySpec;
+use crate::types::{OverlaySpec, RenderVisuals};
 use ode_core::types::PackedTrajectory;
 
 /// Get the __polymatheia global object
@@ -49,6 +49,11 @@ pub fn set_overlay(overlay: Option<&OverlaySpec>) {
         None => JsValue::NULL,
     };
     let _ = call_method("setOverlay", &[js_value]);
+}
+
+pub fn set_render_visuals(render_visuals: &RenderVisuals) {
+    let js_value = serde_wasm_bindgen::to_value(render_visuals).unwrap_or(JsValue::NULL);
+    let _ = call_method("setRenderVisuals", &[js_value]);
 }
 
 pub fn set_trajectory_buffer(trajectory: Option<&PackedTrajectory>) {

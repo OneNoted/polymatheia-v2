@@ -8,7 +8,6 @@ pub fn SolverPanel() -> Element {
     let experiment: ExperimentState = use_context();
     let config = experiment.solver_config.read().clone();
     let render_tail_time = *experiment.render_tail_time.read();
-    let render_particle_count = *experiment.render_particle_count.read();
     let mut experiment_for_method = experiment.clone();
     let mut experiment_for_steps = experiment.clone();
 
@@ -78,24 +77,6 @@ pub fn SolverPanel() -> Element {
                             onchange: move |event| {
                                 if let Ok(next) = event.value().parse::<f64>() {
                                     experiment_for_tail.set_render_tail_time(next);
-                                }
-                            }
-                        }
-                    }
-                }
-                label { class: "form-label", "Particles" }
-                {
-                    let mut experiment_for_particles = experiment.clone();
-                    rsx! {
-                        input {
-                            class: "panel-input",
-                            r#type: "number",
-                            min: "2",
-                            step: "1000",
-                            value: render_particle_count.to_string(),
-                            onchange: move |event| {
-                                if let Ok(next) = event.value().parse::<usize>() {
-                                    experiment_for_particles.set_render_particle_count(next);
                                 }
                             }
                         }

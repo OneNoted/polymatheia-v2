@@ -1,0 +1,126 @@
+use dioxus::prelude::*;
+
+use crate::state::ExperimentState;
+
+#[component]
+pub fn VisualsPanel() -> Element {
+    let experiment: ExperimentState = use_context();
+    let render_particle_count = *experiment.render_particle_count.read();
+    let visuals = experiment.render_visuals.read().clone();
+
+    rsx! {
+        div { class: "solver-panel",
+            div { class: "panel__subheader",
+                "Live viewport controls for pacing, fade, and lifetime heat emphasis."
+            }
+            div { class: "form-grid",
+                label { class: "form-label", "Particles" }
+                {
+                    let mut experiment_for_particles = experiment.clone();
+                    rsx! {
+                        input {
+                            class: "panel-input",
+                            r#type: "number",
+                            min: "2",
+                            step: "1000",
+                            value: render_particle_count.to_string(),
+                            onchange: move |event| {
+                                if let Ok(next) = event.value().parse::<usize>() {
+                                    experiment_for_particles.set_render_particle_count(next);
+                                }
+                            }
+                        }
+                    }
+                }
+                label { class: "form-label", "Playback speed" }
+                {
+                    let mut experiment_for_speed = experiment.clone();
+                    rsx! {
+                        div { class: "range-field",
+                            input {
+                                class: "panel-range",
+                                r#type: "range",
+                                min: "0.25",
+                                max: "4.0",
+                                step: "0.05",
+                                value: format!("{:.2}", visuals.playback_speed),
+                                oninput: move |event| {
+                                    if let Ok(next) = event.value().parse::<f32>() {
+                                        experiment_for_speed.set_playback_speed(next);
+                                    }
+                                }
+                            }
+                            span { class: "range-field__value", {format!("{:.2}x", visuals.playback_speed)} }
+                        }
+                    }
+                }
+                label { class: "form-label", "Trail decay" }
+                {
+                    let mut experiment_for_decay = experiment.clone();
+                    rsx! {
+                        div { class: "range-field",
+                            input {
+                                class: "panel-range",
+                                r#type: "range",
+                                min: "0.05",
+                                max: "1.0",
+                                step: "0.01",
+                                value: format!("{:.2}", visuals.trail_decay),
+                                oninput: move |event| {
+                                    if let Ok(next) = event.value().parse::<f32>() {
+                                        experiment_for_decay.set_trail_decay(next);
+                                    }
+                                }
+                            }
+                            span { class: "range-field__value", {format!("{:.2}", visuals.trail_decay)} }
+                        }
+                    }
+                }
+                label { class: "form-label", "Heat contrast" }
+                {
+                    let mut experiment_for_contrast = experiment.clone();
+                    rsx! {
+                        div { class: "range-field",
+                            input {
+                                class: "panel-range",
+                                r#type: "range",
+                                min: "0.5",
+                                max: "2.5",
+                                step: "0.05",
+                                value: format!("{:.2}", visuals.heat_contrast),
+                                oninput: move |event| {
+                                    if let Ok(next) = event.value().parse::<f32>() {
+                                        experiment_for_contrast.set_heat_contrast(next);
+                                    }
+                                }
+                            }
+                            span { class: "range-field__value", {format!("{:.2}", visuals.heat_contrast)} }
+                        }
+                    }
+                }
+                label { class: "form-label", "Head glow" }
+                {
+                    let mut experiment_for_glow = experiment.clone();
+                    rsx! {
+                        div { class: "range-field",
+                            input {
+                                class: "panel-range",
+                                r#type: "range",
+                                min: "0.0",
+                                max: "2.0",
+                                step: "0.05",
+                                value: format!("{:.2}", visuals.head_glow),
+                                oninput: move |event| {
+                                    if let Ok(next) = event.value().parse::<f32>() {
+                                        experiment_for_glow.set_head_glow(next);
+                                    }
+                                }
+                            }
+                            span { class: "range-field__value", {format!("{:.2}", visuals.head_glow)} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

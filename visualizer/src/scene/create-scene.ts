@@ -2,7 +2,7 @@ import { createBuffer, createProgram, createVertexArray, getUniformLocation } fr
 import { OrbitCamera } from "../core/orbit-camera";
 import { clamp, hexToRgba, type Vec3 } from "../core/math";
 import { AnimationLoop } from "../util/animation-loop";
-import type { OverlayPayload, TrajectoryBounds } from "../types";
+import type { OverlayPayload, RenderVisualsPayload, TrajectoryBounds } from "../types";
 
 export interface SceneContext {
   gl: WebGL2RenderingContext;
@@ -51,6 +51,13 @@ const COLORMAPS: Record<string, number> = {
   plasma: CTP_MAUVE,
 };
 
+const DEFAULT_RENDER_VISUALS: RenderVisualsPayload = {
+  playback_speed: 1.0,
+  trail_decay: 0.72,
+  heat_contrast: 1.1,
+  head_glow: 1.0,
+};
+
 const LINE_VERTEX_SHADER = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_position;
@@ -83,6 +90,9 @@ precision highp float;
 in float v_lifetime;
 uniform vec4 u_accent;
 uniform float u_playhead;
+uniform float u_trail_decay;
+uniform float u_heat_contrast;
+uniform float u_head_glow;
 out vec4 out_color;
 
 vec3 heat_color(float t) {
@@ -101,16 +111,20 @@ vec3 heat_color(float t) {
 }
 
 void main() {
-  float visible = 1.0 - smoothstep(u_playhead, u_playhead + 0.01, v_lifetime);
-  if (visible <= 0.001) {
+  if (v_lifetime > u_playhead + 0.002) {
     discard;
   }
 
-  float head_glow = 1.0 - smoothstep(0.0, 0.08, abs(v_lifetime - u_playhead));
-  vec3 color = mix(heat_color(v_lifetime), u_accent.rgb, 0.14);
-  color = mix(color, vec3(1.0, 0.97, 0.92), head_glow * 0.38);
+  float trail_alpha = 1.0 - smoothstep(0.0, u_trail_decay, max(u_playhead - v_lifetime, 0.0));
+  float heat_t = clamp((v_lifetime - 0.5) * u_heat_contrast + 0.5, 0.0, 1.0);
+  float head_glow = u_head_glow * (1.0 - smoothstep(0.0, 0.08, abs(v_lifetime - u_playhead)));
+  vec3 color = mix(heat_color(heat_t), u_accent.rgb, 0.14);
+  color = mix(color, vec3(1.0, 0.97, 0.92), min(1.0, head_glow * 0.34));
 
-  float alpha = visible * min(1.0, 0.34 + 0.46 * pow(v_lifetime, 0.55) + head_glow * 0.35);
+  float alpha = trail_alpha * min(1.0, 0.28 + 0.52 * pow(heat_t, 0.7) + head_glow * 0.24);
+  if (alpha <= 0.001) {
+    discard;
+  }
   out_color = vec4(color, alpha);
 }`;
 
@@ -164,6 +178,7 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
 
   camera.setLookAt(initialPreset.position, initialPreset.target, false);
   trajectoryPass.setColor(initialPreset.color);
+  trajectoryPass.setRenderVisuals(DEFAULT_RENDER_VISUALS);
 
   const resize = () => {
     const parent = canvas.parentElement;
@@ -229,6 +244,13 @@ export function setOverlay(
   ctx.overlayPass.setEnabled(true);
   ctx.overlayPass.setColor(COLORMAPS[overlay.colormap] ?? CTP_BLUE, overlay.opacity);
   ctx.overlayPass.setDensity(overlay.resolution);
+}
+
+export function setRenderVisuals(
+  ctx: SceneContext,
+  renderVisuals: RenderVisualsPayload | null
+): void {
+  ctx.trajectoryPass.setRenderVisuals(renderVisuals ?? DEFAULT_RENDER_VISUALS);
 }
 
 export function setTrajectoryBuffer(
@@ -407,11 +429,18 @@ class TrajectoryPass {
   private readonly lifetimeBuffer: WebGLBuffer;
   private readonly accentLocation: WebGLUniformLocation;
   private readonly playheadLocation: WebGLUniformLocation;
+  private readonly trailDecayLocation: WebGLUniformLocation;
+  private readonly heatContrastLocation: WebGLUniformLocation;
+  private readonly headGlowLocation: WebGLUniformLocation;
   private readonly viewProjectionLocation: WebGLUniformLocation;
   private pointCount = 0;
   private accent = hexToRgba(CTP_GREEN, 1.0);
+  private playbackSpeed = DEFAULT_RENDER_VISUALS.playback_speed;
+  private trailDecay = DEFAULT_RENDER_VISUALS.trail_decay;
+  private heatContrast = DEFAULT_RENDER_VISUALS.heat_contrast;
+  private headGlow = DEFAULT_RENDER_VISUALS.head_glow;
   private playbackStartedAt = 0;
-  private playbackDurationMs = 4_500;
+  private basePlaybackDurationMs = 4_500;
   private playbackHoldMs = 1_000;
 
   constructor(gl: WebGL2RenderingContext) {
@@ -423,6 +452,9 @@ class TrajectoryPass {
     this.viewProjectionLocation = getUniformLocation(gl, this.program, "u_view_projection");
     this.accentLocation = getUniformLocation(gl, this.program, "u_accent");
     this.playheadLocation = getUniformLocation(gl, this.program, "u_playhead");
+    this.trailDecayLocation = getUniformLocation(gl, this.program, "u_trail_decay");
+    this.heatContrastLocation = getUniformLocation(gl, this.program, "u_heat_contrast");
+    this.headGlowLocation = getUniformLocation(gl, this.program, "u_head_glow");
 
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
@@ -439,6 +471,13 @@ class TrajectoryPass {
     this.accent = hexToRgba(hex, 1.0);
   }
 
+  setRenderVisuals(renderVisuals: RenderVisualsPayload): void {
+    this.playbackSpeed = clamp(renderVisuals.playback_speed, 0.25, 4.0);
+    this.trailDecay = clamp(renderVisuals.trail_decay, 0.05, 1.0);
+    this.heatContrast = clamp(renderVisuals.heat_contrast, 0.5, 2.5);
+    this.headGlow = clamp(renderVisuals.head_glow, 0.0, 2.0);
+  }
+
   setTrajectory(positions: Float32Array, lifetimes: Float32Array, pointCount: number): void {
     this.pointCount = Math.min(
       pointCount,
@@ -446,7 +485,7 @@ class TrajectoryPass {
       lifetimes.length
     );
     this.playbackStartedAt = performance.now();
-    this.playbackDurationMs = clamp(this.pointCount * 10, 2_400, 8_000);
+    this.basePlaybackDurationMs = clamp(this.pointCount * 10, 2_400, 8_000);
     this.playbackHoldMs = 900;
 
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.positionBuffer);
@@ -471,6 +510,9 @@ class TrajectoryPass {
     this.gl.uniformMatrix4fv(this.viewProjectionLocation, false, viewProjection);
     this.gl.uniform4fv(this.accentLocation, this.accent);
     this.gl.uniform1f(this.playheadLocation, playhead);
+    this.gl.uniform1f(this.trailDecayLocation, this.trailDecay);
+    this.gl.uniform1f(this.heatContrastLocation, this.heatContrast);
+    this.gl.uniform1f(this.headGlowLocation, this.headGlow);
     this.gl.bindVertexArray(this.vao);
     this.gl.drawArrays(this.gl.LINE_STRIP, 0, this.pointCount);
     this.gl.bindVertexArray(null);
@@ -488,12 +530,13 @@ class TrajectoryPass {
       return 1.0;
     }
 
-    const cycleMs = this.playbackDurationMs + this.playbackHoldMs;
+    const playbackDurationMs = this.basePlaybackDurationMs / this.playbackSpeed;
+    const cycleMs = playbackDurationMs + this.playbackHoldMs;
     const elapsedMs = (performance.now() - this.playbackStartedAt) % cycleMs;
-    if (elapsedMs >= this.playbackDurationMs) {
+    if (elapsedMs >= playbackDurationMs) {
       return 1.0;
     }
 
-    return clamp(elapsedMs / this.playbackDurationMs, 0.02, 1.0);
+    return clamp(elapsedMs / playbackDurationMs, 0.02, 1.0);
   }
 }
