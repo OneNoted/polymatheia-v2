@@ -57,6 +57,7 @@ function updateOverlayState(overlay: OverlayPayload | null): void {
 
 function updateTrajectoryBuffer(
   buffer: Float32Array | ArrayLike<number>,
+  lifetimes: Float32Array | ArrayLike<number>,
   pointCount: number,
   bounds: TrajectoryBounds | null
 ): void {
@@ -64,7 +65,7 @@ function updateTrajectoryBuffer(
     console.warn("[polymatheia] setTrajectoryBuffer before init, ignoring");
     return;
   }
-  setTrajectoryBuffer(ctx, buffer, pointCount, bounds);
+  setTrajectoryBuffer(ctx, buffer, lifetimes, pointCount, bounds);
 }
 
 function clearTrajectoryBuffer(): void {

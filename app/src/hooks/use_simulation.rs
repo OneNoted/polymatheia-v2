@@ -1,7 +1,6 @@
 use dioxus::prelude::*;
 use gloo_timers::future::TimeoutFuture;
 use ode_core::solver::simulate_system;
-use ode_core::types::MAX_RENDER_POINTS;
 
 use crate::state::{ExperimentState, SimStatus};
 use crate::types::SimCompletionStatus;
@@ -53,13 +52,14 @@ pub fn use_simulation() {
     use_effect(move || {
         let result = experiment_for_render.result.read().clone();
         let render_tail_time = *experiment_for_render.render_tail_time.read();
+        let render_particle_count = *experiment_for_render.render_particle_count.read();
         let mut experiment_for_render_state = experiment_for_render.clone();
 
         match result {
             Some(result) => {
                 let packed = result
                     .trajectory
-                    .pack_for_render(MAX_RENDER_POINTS, render_tail_time);
+                    .pack_for_render(render_particle_count, render_tail_time);
                 experiment_for_render_state.render.set(Some(packed));
             }
             None => {

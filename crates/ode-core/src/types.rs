@@ -55,6 +55,7 @@ impl Trajectory {
         if self.points.is_empty() {
             return PackedTrajectory {
                 positions: Vec::new(),
+                lifetimes: Vec::new(),
                 point_count: 0,
                 bounds: TrajectoryBounds::default(),
                 axes: self.axes,
@@ -63,13 +64,23 @@ impl Trajectory {
 
         let start_index = self.render_start_index(tail_time);
         let visible_points = &self.points[start_index..];
-        let stride = (visible_points.len() / requested_points).max(1);
-        let sampled = self
-            .points
-            .iter()
-            .skip(start_index)
+        let stride = visible_points
+            .len()
+            .saturating_sub(1)
+            .div_ceil(requested_points.saturating_sub(1))
+            .max(1);
+        let mut sample_indices = (start_index..self.points.len())
             .step_by(stride)
-            .map(|point| {
+            .collect::<Vec<_>>();
+        let last_index = self.points.len().saturating_sub(1);
+        if sample_indices.last().copied() != Some(last_index) {
+            sample_indices.push(last_index);
+        }
+
+        let sampled = sample_indices
+            .iter()
+            .map(|&index| {
+                let point = &self.points[index];
                 [
                     point.state.get(self.axes[0]).copied().unwrap_or(0.0) as f32,
                     point.state.get(self.axes[1]).copied().unwrap_or(0.0) as f32,
@@ -80,6 +91,12 @@ impl Trajectory {
 
         let bounds = TrajectoryBounds::from_points(&sampled);
         let world_scale = 34.0 / bounds.span.max(1e-5);
+        let start_t = visible_points.first().map(|point| point.t).unwrap_or(0.0);
+        let end_t = visible_points
+            .last()
+            .map(|point| point.t)
+            .unwrap_or(start_t);
+        let visible_duration = (end_t - start_t).max(0.0);
         let positions = sampled
             .iter()
             .flat_map(|point| {
@@ -90,10 +107,22 @@ impl Trajectory {
                 ]
             })
             .collect::<Vec<_>>();
+        let lifetimes = sample_indices
+            .iter()
+            .map(|&index| {
+                let t = self.points[index].t;
+                if visible_duration <= 1e-9 {
+                    1.0
+                } else {
+                    ((t - start_t) / visible_duration).clamp(0.0, 1.0) as f32
+                }
+            })
+            .collect::<Vec<_>>();
 
         PackedTrajectory {
             point_count: sampled.len(),
             positions,
+            lifetimes,
             bounds,
             axes: self.axes,
         }
@@ -142,6 +171,7 @@ impl TrajectoryBounds {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PackedTrajectory {
     pub positions: Vec<f32>,
+    pub lifetimes: Vec<f32>,
     pub point_count: usize,
     pub bounds: TrajectoryBounds,
     pub axes: [usize; 3],
@@ -176,6 +206,8 @@ mod tests {
 
         assert_eq!(packed.point_count, 3);
         assert_eq!(packed.positions.len(), 9);
+        assert_eq!(packed.lifetimes.len(), 3);
+        assert_eq!(packed.lifetimes, vec![0.0, 0.5, 1.0]);
         assert_eq!(packed.bounds.center, [2.0, 4.0, 6.0]);
         assert!(packed.positions.iter().all(|value| value.is_finite()));
     }
@@ -197,6 +229,9 @@ mod tests {
 
         assert!(packed.point_count <= 10);
         assert_eq!(packed.positions.len(), packed.point_count * 3);
+        assert_eq!(packed.lifetimes.len(), packed.point_count);
+        assert_eq!(packed.lifetimes.first().copied(), Some(0.0));
+        assert_eq!(packed.lifetimes.last().copied(), Some(1.0));
     }
 
     #[test]
@@ -215,6 +250,8 @@ mod tests {
         let packed = trajectory.pack_for_render(100, 5.0);
 
         assert!(packed.point_count <= 6);
+        assert_eq!(packed.lifetimes.first().copied(), Some(0.0));
+        assert_eq!(packed.lifetimes.last().copied(), Some(1.0));
         assert!(trajectory.rendered_duration(5.0) <= 5.0 + 1e-6);
     }
 }

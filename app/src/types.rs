@@ -3,7 +3,11 @@ use serde::{Deserialize, Serialize};
 pub use ode_core::solver::{
     RunResult, SimCompletionStatus, SimMetrics, SolverConfig, SolverMethod,
 };
-use ode_core::types::StateVec;
+use ode_core::types::{StateVec, MAX_RENDER_POINTS};
+
+pub fn default_render_particle_count() -> usize {
+    MAX_RENDER_POINTS
+}
 
 /// Scalar field overlay type
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +47,8 @@ pub struct ShareState {
     pub solver: SolverConfig,
     #[serde(default)]
     pub render_tail_time: f64,
+    #[serde(default = "default_render_particle_count")]
+    pub render_particle_count: usize,
     pub camera_preset: Option<String>,
     pub overlay: Option<OverlaySpec>,
 }

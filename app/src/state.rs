@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 
 use crate::systems;
-use crate::types::{OverlaySpec, RunResult, SolverConfig};
-use ode_core::types::{PackedTrajectory, StateVec};
+use crate::types::{default_render_particle_count, OverlaySpec, RunResult, SolverConfig};
+use ode_core::types::{PackedTrajectory, StateVec, MAX_RENDER_POINTS};
 
 /// Simulation lifecycle status
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +38,7 @@ pub struct ExperimentState {
     pub initial: Signal<StateVec>,
     pub solver_config: Signal<SolverConfig>,
     pub render_tail_time: Signal<f64>,
+    pub render_particle_count: Signal<usize>,
     pub overlay: Signal<Option<OverlaySpec>>,
     pub status: Signal<SimStatus>,
     pub result: Signal<Option<RunResult>>,
@@ -63,6 +64,7 @@ impl ExperimentState {
             initial: Signal::new(vec![1.0, 1.0, 1.0]),
             solver_config: Signal::new(Self::solver_defaults_for("lorenz")),
             render_tail_time: Signal::new(0.0),
+            render_particle_count: Signal::new(default_render_particle_count()),
             overlay: Signal::new(None),
             status: Signal::new(SimStatus::Idle),
             result: Signal::new(None),
@@ -173,6 +175,11 @@ impl ExperimentState {
         self.render_tail_time.set(render_tail_time.max(0.0));
     }
 
+    pub fn set_render_particle_count(&mut self, render_particle_count: usize) {
+        self.render_particle_count
+            .set(render_particle_count.clamp(2, MAX_RENDER_POINTS));
+    }
+
     pub fn set_solver_atol(&mut self, atol: f64) {
         let mut next = self.solver_config.read().clone();
         match &mut next.method {
@@ -239,12 +246,13 @@ impl ExperimentState {
 
     pub fn share_state(&self) -> crate::types::ShareState {
         crate::types::ShareState {
-            version: 1,
+            version: 2,
             system_id: self.system_id.read().clone(),
             params: self.params.read().clone(),
             initial: self.initial.read().clone(),
             solver: self.solver_config.read().clone(),
             render_tail_time: *self.render_tail_time.read(),
+            render_particle_count: *self.render_particle_count.read(),
             camera_preset: Some(self.system_id.read().clone()),
             overlay: self.overlay.read().clone(),
         }
@@ -272,6 +280,11 @@ impl ExperimentState {
         self.solver_config.set(share_state.solver);
         self.render_tail_time
             .set(share_state.render_tail_time.max(0.0));
+        self.render_particle_count.set(
+            share_state
+                .render_particle_count
+                .clamp(2, MAX_RENDER_POINTS),
+        );
         self.overlay.set(share_state.overlay);
         self.status.set(SimStatus::Idle);
         self.result.set(None);

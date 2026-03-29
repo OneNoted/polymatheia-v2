@@ -1,6 +1,6 @@
 import { createBuffer, createProgram, createVertexArray, getUniformLocation } from "../core/gl";
 import { OrbitCamera } from "../core/orbit-camera";
-import { hexToRgba, type Vec3 } from "../core/math";
+import { clamp, hexToRgba, type Vec3 } from "../core/math";
 import { AnimationLoop } from "../util/animation-loop";
 import type { OverlayPayload, TrajectoryBounds } from "../types";
 
@@ -65,6 +65,53 @@ uniform vec4 u_color;
 out vec4 out_color;
 void main() {
   out_color = u_color;
+}`;
+
+const TRAJECTORY_VERTEX_SHADER = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in float a_lifetime;
+uniform mat4 u_view_projection;
+out float v_lifetime;
+void main() {
+  v_lifetime = a_lifetime;
+  gl_Position = u_view_projection * vec4(a_position, 1.0);
+}`;
+
+const TRAJECTORY_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+in float v_lifetime;
+uniform vec4 u_accent;
+uniform float u_playhead;
+out vec4 out_color;
+
+vec3 heat_color(float t) {
+  vec3 cool = vec3(0.07, 0.12, 0.26);
+  vec3 cyan = vec3(0.12, 0.62, 0.78);
+  vec3 amber = vec3(0.96, 0.66, 0.20);
+  vec3 hot = vec3(0.95, 0.33, 0.18);
+
+  if (t < 0.34) {
+    return mix(cool, cyan, smoothstep(0.0, 0.34, t));
+  }
+  if (t < 0.74) {
+    return mix(cyan, amber, smoothstep(0.34, 0.74, t));
+  }
+  return mix(amber, hot, smoothstep(0.74, 1.0, t));
+}
+
+void main() {
+  float visible = 1.0 - smoothstep(u_playhead, u_playhead + 0.01, v_lifetime);
+  if (visible <= 0.001) {
+    discard;
+  }
+
+  float head_glow = 1.0 - smoothstep(0.0, 0.08, abs(v_lifetime - u_playhead));
+  vec3 color = mix(heat_color(v_lifetime), u_accent.rgb, 0.14);
+  color = mix(color, vec3(1.0, 0.97, 0.92), head_glow * 0.38);
+
+  float alpha = visible * min(1.0, 0.34 + 0.46 * pow(v_lifetime, 0.55) + head_glow * 0.35);
+  out_color = vec4(color, alpha);
 }`;
 
 const OVERLAY_VERTEX_SHADER = `#version 300 es
@@ -187,12 +234,14 @@ export function setOverlay(
 export function setTrajectoryBuffer(
   ctx: SceneContext,
   buffer: Float32Array | ArrayLike<number>,
+  lifetimes: Float32Array | ArrayLike<number>,
   pointCount: number,
   bounds: TrajectoryBounds | null
 ): void {
   const positions = buffer instanceof Float32Array ? buffer : Float32Array.from(buffer);
+  const ages = lifetimes instanceof Float32Array ? lifetimes : Float32Array.from(lifetimes);
   ctx.currentBounds = bounds;
-  ctx.trajectoryPass.setTrajectory(positions, pointCount);
+  ctx.trajectoryPass.setTrajectory(positions, ages, pointCount);
 }
 
 export function clearTrajectory(ctx: SceneContext): void {
@@ -354,41 +403,62 @@ class TrajectoryPass {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
-  private readonly buffer: WebGLBuffer;
-  private readonly colorLocation: WebGLUniformLocation;
+  private readonly positionBuffer: WebGLBuffer;
+  private readonly lifetimeBuffer: WebGLBuffer;
+  private readonly accentLocation: WebGLUniformLocation;
+  private readonly playheadLocation: WebGLUniformLocation;
   private readonly viewProjectionLocation: WebGLUniformLocation;
   private pointCount = 0;
-  private color = hexToRgba(CTP_GREEN, 0.95);
+  private accent = hexToRgba(CTP_GREEN, 1.0);
+  private playbackStartedAt = 0;
+  private playbackDurationMs = 4_500;
+  private playbackHoldMs = 1_000;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
-    this.program = createProgram(gl, LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
+    this.program = createProgram(gl, TRAJECTORY_VERTEX_SHADER, TRAJECTORY_FRAGMENT_SHADER);
     this.vao = createVertexArray(gl);
-    this.buffer = createBuffer(gl);
+    this.positionBuffer = createBuffer(gl);
+    this.lifetimeBuffer = createBuffer(gl);
     this.viewProjectionLocation = getUniformLocation(gl, this.program, "u_view_projection");
-    this.colorLocation = getUniformLocation(gl, this.program, "u_color");
+    this.accentLocation = getUniformLocation(gl, this.program, "u_accent");
+    this.playheadLocation = getUniformLocation(gl, this.program, "u_playhead");
 
     gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lifetimeBuffer);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   setColor(hex: number): void {
-    this.color = hexToRgba(hex, 0.95);
+    this.accent = hexToRgba(hex, 1.0);
   }
 
-  setTrajectory(positions: Float32Array, pointCount: number): void {
-    this.pointCount = Math.min(pointCount, Math.floor(positions.length / 3));
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer);
+  setTrajectory(positions: Float32Array, lifetimes: Float32Array, pointCount: number): void {
+    this.pointCount = Math.min(
+      pointCount,
+      Math.floor(positions.length / 3),
+      lifetimes.length
+    );
+    this.playbackStartedAt = performance.now();
+    this.playbackDurationMs = clamp(this.pointCount * 10, 2_400, 8_000);
+    this.playbackHoldMs = 900;
+
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.positionBuffer);
     this.gl.bufferData(this.gl.ARRAY_BUFFER, positions, this.gl.STATIC_DRAW);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.lifetimeBuffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, lifetimes, this.gl.STATIC_DRAW);
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
   }
 
   clear(): void {
     this.pointCount = 0;
+    this.playbackStartedAt = 0;
   }
 
   draw(viewProjection: Float32Array): void {
@@ -396,17 +466,34 @@ class TrajectoryPass {
       return;
     }
 
+    const playhead = this.currentPlayhead();
     this.gl.useProgram(this.program);
     this.gl.uniformMatrix4fv(this.viewProjectionLocation, false, viewProjection);
-    this.gl.uniform4fv(this.colorLocation, this.color);
+    this.gl.uniform4fv(this.accentLocation, this.accent);
+    this.gl.uniform1f(this.playheadLocation, playhead);
     this.gl.bindVertexArray(this.vao);
     this.gl.drawArrays(this.gl.LINE_STRIP, 0, this.pointCount);
     this.gl.bindVertexArray(null);
   }
 
   dispose(): void {
-    this.gl.deleteBuffer(this.buffer);
+    this.gl.deleteBuffer(this.positionBuffer);
+    this.gl.deleteBuffer(this.lifetimeBuffer);
     this.gl.deleteVertexArray(this.vao);
     this.gl.deleteProgram(this.program);
+  }
+
+  private currentPlayhead(): number {
+    if (this.pointCount < 2 || this.playbackStartedAt <= 0) {
+      return 1.0;
+    }
+
+    const cycleMs = this.playbackDurationMs + this.playbackHoldMs;
+    const elapsedMs = (performance.now() - this.playbackStartedAt) % cycleMs;
+    if (elapsedMs >= this.playbackDurationMs) {
+      return 1.0;
+    }
+
+    return clamp(elapsedMs / this.playbackDurationMs, 0.02, 1.0);
   }
 }

@@ -9,6 +9,7 @@ pub fn BottomStrip() -> Element {
     let experiment: ExperimentState = use_context();
     let system_id = experiment.system_id.read().clone();
     let result = experiment.result.read().clone();
+    let render = experiment.render.read().clone();
     let render_tail_time = *experiment.render_tail_time.read();
     let system = systems::by_id(&system_id);
 
@@ -25,6 +26,11 @@ pub fn BottomStrip() -> Element {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+
+    let particles_value = render
+        .as_ref()
+        .map(|packed| packed.point_count.to_string())
+        .unwrap_or_else(|| "0".to_string());
 
     let (sim_time_value, render_time_value, steps_value, wall_value) = match &result {
         Some(result) => (
@@ -105,6 +111,10 @@ pub fn BottomStrip() -> Element {
                 div { class: "readout",
                     span { class: "readout__label", "Steps" }
                     span { class: "readout__value readout__value--mono", "{steps_value}" }
+                }
+                div { class: "readout",
+                    span { class: "readout__label", "Particles" }
+                    span { class: "readout__value readout__value--mono", "{particles_value}" }
                 }
                 div { class: "readout",
                     span { class: "readout__label", "Wall" }

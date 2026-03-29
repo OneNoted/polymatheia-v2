@@ -58,11 +58,13 @@ pub fn set_trajectory_buffer(trajectory: Option<&PackedTrajectory>) {
     };
 
     let buffer = Float32Array::from(trajectory.positions.as_slice());
+    let lifetimes = Float32Array::from(trajectory.lifetimes.as_slice());
     let bounds = serde_wasm_bindgen::to_value(&trajectory.bounds).unwrap_or(JsValue::NULL);
     let _ = call_method(
         "setTrajectoryBuffer",
         &[
             buffer.into(),
+            lifetimes.into(),
             JsValue::from_f64(trajectory.point_count as f64),
             bounds,
         ],
