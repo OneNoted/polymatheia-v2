@@ -116,31 +116,31 @@ pub fn nbody_template(id: &str) -> NBodyConfig {
         _ => NBodyConfig {
             template_id: "mini-system".to_string(),
             g: 1.0,
-            softening: 0.08,
-            dt: 0.02,
-            step_count: 8_000,
-            sample_stride: 4,
+            softening: 0.04,
+            dt: 0.01,
+            step_count: 9_000,
+            sample_stride: 2,
             bodies: vec![
                 NBodyBody {
                     name: "Helios".to_string(),
                     color: "#f9e2af".to_string(),
-                    mass: 12.0,
+                    mass: 24.0,
                     position: [0.0, 0.0, 0.0],
-                    velocity: [0.0, -0.0624, 0.0],
+                    velocity: [0.0, 0.0, -0.0474583284],
                 },
                 NBodyBody {
                     name: "Iris".to_string(),
                     color: "#89b4fa".to_string(),
-                    mass: 1.0,
-                    position: [10.0, 0.0, 0.0],
-                    velocity: [0.0, 1.095445115, 0.0],
+                    mass: 0.9,
+                    position: [8.5, 0.0, 0.0],
+                    velocity: [0.0, 0.0, 1.6803361008],
                 },
                 NBodyBody {
                     name: "Nyx".to_string(),
                     color: "#f5c2e7".to_string(),
-                    mass: 0.4,
-                    position: [-16.0, 0.0, 0.0],
-                    velocity: [0.0, -0.866025404, 0.0],
+                    mass: 0.3,
+                    position: [-15.5, 0.0, 0.0],
+                    velocity: [0.0, 0.0, -1.2443420337],
                 },
             ],
         },
@@ -149,12 +149,7 @@ pub fn nbody_template(id: &str) -> NBodyConfig {
 
 pub fn default_body(index: usize) -> NBodyBody {
     const COLORS: [&str; 6] = [
-        "#f38ba8",
-        "#fab387",
-        "#f9e2af",
-        "#a6e3a1",
-        "#89b4fa",
-        "#cba6f7",
+        "#f38ba8", "#fab387", "#f9e2af", "#a6e3a1", "#89b4fa", "#cba6f7",
     ];
 
     let radius = 8.0 + index as f64 * 3.0;

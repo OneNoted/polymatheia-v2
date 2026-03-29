@@ -7,13 +7,13 @@ pub mod visuals_panel;
 
 use dioxus::prelude::*;
 
+use crate::state::ExperimentState;
 use initial_conditions_panel::InitialConditionsPanel;
 use nbody_panel::NBodyPanel;
 use overlay_panel::OverlayPanel;
 use parameter_panel::ParameterPanel;
 use solver_panel::SolverPanel;
 use visuals_panel::VisualsPanel;
-use crate::state::ExperimentState;
 
 #[component]
 pub fn RightRail() -> Element {

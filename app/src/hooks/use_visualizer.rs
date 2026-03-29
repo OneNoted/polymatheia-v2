@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::bridge;
 use crate::state::ExperimentState;
+use crate::systems;
 
 /// Hook that manages the visualizer bridge lifecycle.
 /// Initializes on mount, sends updates when state changes, disposes on drop.
@@ -46,8 +47,13 @@ pub fn use_visualizer(canvas_id: &str) {
             return;
         }
 
-        let overlay = experiment.overlay.read().clone();
-        bridge::set_overlay(overlay.as_ref());
+        let system_id = experiment.system_id.read().clone();
+        if systems::is_nbody(&system_id) {
+            bridge::set_overlay(None);
+        } else {
+            let overlay = experiment.overlay.read().clone();
+            bridge::set_overlay(overlay.as_ref());
+        }
     });
 
     use_effect(move || {
@@ -64,7 +70,15 @@ pub fn use_visualizer(canvas_id: &str) {
             return;
         }
 
-        let packed = experiment.render.read().clone();
-        bridge::set_trajectory_buffer(packed.as_ref());
+        let system_id = experiment.system_id.read().clone();
+        if systems::is_nbody(&system_id) {
+            let scene = experiment.nbody_render.read().clone();
+            bridge::set_nbody_scene(scene.as_ref());
+            bridge::set_trajectory_buffer(None);
+        } else {
+            let packed = experiment.render.read().clone();
+            bridge::set_trajectory_buffer(packed.as_ref());
+            bridge::set_nbody_scene(None);
+        }
     });
 }

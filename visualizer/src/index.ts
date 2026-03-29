@@ -6,10 +6,14 @@ import {
   setOverlay,
   setRenderVisuals,
   setTrajectoryBuffer,
+  setNBodyScene,
   clearTrajectory,
+  clearNBodyScene,
 } from "./scene/create-scene";
 import { TimeSeriesChart } from "./charts";
+import { isWebGpuSupported, simulateNBody } from "./sim/nbody-simulator";
 import type {
+  NBodyScenePayload,
   OverlayPayload,
   RenderStatus,
   RenderVisualsPayload,
@@ -91,6 +95,21 @@ function clearTrajectoryBuffer(): void {
   clearTrajectory(ctx);
 }
 
+function updateNBodySceneState(scene: NBodyScenePayload | null): void {
+  if (!ctx) {
+    console.warn("[polymatheia] setNBodyScene before init, ignoring");
+    return;
+  }
+  setNBodyScene(ctx, scene);
+}
+
+function clearNBodySceneState(): void {
+  if (!ctx) {
+    return;
+  }
+  clearNBodyScene(ctx);
+}
+
 /**
  * Capture the current frame as a PNG data URL.
  */
@@ -154,8 +173,12 @@ function disposeChart(): void {
   setRenderVisuals: updateRenderVisualsState,
   setTrajectoryBuffer: updateTrajectoryBuffer,
   clearTrajectory: clearTrajectoryBuffer,
+  setNBodyScene: updateNBodySceneState,
+  clearNBodyScene: clearNBodySceneState,
   dispose,
   captureFrame,
+  isWebGpuSupported,
+  simulateNBody,
   initChart,
   setChartData,
   clearChart,

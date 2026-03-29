@@ -2,8 +2,9 @@ use dioxus::prelude::*;
 use gloo_timers::future::TimeoutFuture;
 use ode_core::solver::simulate_system;
 
-use crate::systems;
+use crate::bridge;
 use crate::state::{ExperimentState, SimStatus};
+use crate::systems;
 use crate::types::SimCompletionStatus;
 
 pub fn use_simulation() {
@@ -17,6 +18,7 @@ pub fn use_simulation() {
         let params = experiment_for_simulation.params.read().clone();
         let initial = experiment_for_simulation.initial.read().clone();
         let solver_config = experiment_for_simulation.solver_config.read().clone();
+        let nbody = experiment_for_simulation.nbody.read().clone();
         let mut experiment_for_run = experiment_for_simulation.clone();
 
         spawn(async move {
@@ -24,13 +26,48 @@ pub fn use_simulation() {
             experiment_for_run.status.set(SimStatus::Recomputing);
 
             if systems::is_nbody(&system_id) {
-                experiment_for_run.render.set(None);
-                experiment_for_run.result.set(None);
-                experiment_for_run.nbody_result.set(None);
-                experiment_for_run.nbody_render.set(None);
-                experiment_for_run.status.set(SimStatus::Unsupported(
-                    "GPU celestial simulation is being initialized.".to_string(),
-                ));
+                if let Err(error) = nbody.validate() {
+                    experiment_for_run
+                        .status
+                        .set(SimStatus::InvalidParams(error));
+                    experiment_for_run.result.set(None);
+                    experiment_for_run.render.set(None);
+                    experiment_for_run.nbody_result.set(None);
+                    experiment_for_run.nbody_render.set(None);
+                    return;
+                }
+
+                match bridge::simulate_nbody(&nbody).await {
+                    Ok(run_result) => {
+                        if *experiment_for_run.generation.read() != generation {
+                            return;
+                        }
+
+                        if let Err(error) = run_result.validate() {
+                            experiment_for_run
+                                .status
+                                .set(SimStatus::InvalidParams(error));
+                            experiment_for_run.nbody_result.set(None);
+                            experiment_for_run.nbody_render.set(None);
+                            return;
+                        }
+
+                        experiment_for_run.result.set(None);
+                        experiment_for_run.render.set(None);
+                        experiment_for_run.nbody_result.set(Some(run_result));
+                        experiment_for_run.status.set(SimStatus::Idle);
+                    }
+                    Err(error) => {
+                        if *experiment_for_run.generation.read() != generation {
+                            return;
+                        }
+                        experiment_for_run.result.set(None);
+                        experiment_for_run.render.set(None);
+                        experiment_for_run.nbody_result.set(None);
+                        experiment_for_run.nbody_render.set(None);
+                        experiment_for_run.status.set(SimStatus::Unsupported(error));
+                    }
+                }
                 return;
             }
 

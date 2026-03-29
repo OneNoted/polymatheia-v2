@@ -1,7 +1,8 @@
-use js_sys::{Float32Array, Function, Reflect};
-use wasm_bindgen::JsValue;
+use js_sys::{Float32Array, Function, Promise, Reflect};
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
 
-use crate::types::{OverlaySpec, RenderVisuals};
+use crate::types::{NBodyConfig, NBodyRenderPayload, NBodyRunResult, OverlaySpec, RenderVisuals};
 use ode_core::types::PackedTrajectory;
 
 /// Get the __polymatheia global object
@@ -54,6 +55,33 @@ pub fn set_overlay(overlay: Option<&OverlaySpec>) {
 pub fn set_render_visuals(render_visuals: &RenderVisuals) {
     let js_value = serde_wasm_bindgen::to_value(render_visuals).unwrap_or(JsValue::NULL);
     let _ = call_method("setRenderVisuals", &[js_value]);
+}
+
+pub fn is_webgpu_supported() -> bool {
+    call_method("isWebGpuSupported", &[])
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+pub async fn simulate_nbody(config: &NBodyConfig) -> Result<NBodyRunResult, String> {
+    let js_config = serde_wasm_bindgen::to_value(config)
+        .map_err(|error| format!("Could not serialize N-body config: {error}"))?;
+    let promise = call_method("simulateNBody", &[js_config])
+        .map_err(js_error)?
+        .dyn_into::<Promise>()
+        .map_err(|_| "simulateNBody did not return a Promise".to_string())?;
+    let result = JsFuture::from(promise).await.map_err(js_error)?;
+    serde_wasm_bindgen::from_value(result)
+        .map_err(|error| format!("Could not decode N-body result: {error}"))
+}
+
+pub fn set_nbody_scene(scene: Option<&NBodyRenderPayload>) {
+    let js_value = match scene {
+        Some(scene) => serde_wasm_bindgen::to_value(scene).unwrap_or(JsValue::NULL),
+        None => JsValue::NULL,
+    };
+    let _ = call_method("setNBodyScene", &[js_value]);
 }
 
 pub fn set_trajectory_buffer(trajectory: Option<&PackedTrajectory>) {
@@ -125,4 +153,12 @@ pub fn dispose_chart() {
 /// Capture the current frame as a base64 PNG data URL
 pub fn capture_frame() -> Option<String> {
     call_method("captureFrame", &[]).ok()?.as_string()
+}
+
+fn js_error(error: JsValue) -> String {
+    error
+        .dyn_ref::<js_sys::Error>()
+        .map(|error| error.message().into())
+        .or_else(|| error.as_string())
+        .unwrap_or_else(|| format!("Browser bridge error: {error:?}"))
 }

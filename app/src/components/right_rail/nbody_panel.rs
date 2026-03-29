@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::nbody::{N_BODY_TEMPLATES, N_BODY_CUSTOM_TEMPLATE_ID, MIN_NBODY_BODIES};
+use crate::nbody::{MIN_NBODY_BODIES, N_BODY_CUSTOM_TEMPLATE_ID, N_BODY_TEMPLATES};
 use crate::state::ExperimentState;
 
 const AXES: [(&str, usize); 3] = [("x", 0), ("y", 1), ("z", 2)];

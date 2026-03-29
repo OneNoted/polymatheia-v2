@@ -1,8 +1,14 @@
 import { createBuffer, createProgram, createVertexArray, getUniformLocation } from "../core/gl";
 import { OrbitCamera } from "../core/orbit-camera";
 import { clamp, crossVec3, hexToRgba, normalizeVec3, subVec3, type Vec3 } from "../core/math";
+import { NBodyPass } from "./nbody-pass";
 import { AnimationLoop } from "../util/animation-loop";
-import type { OverlayPayload, RenderVisualsPayload, TrajectoryBounds } from "../types";
+import type {
+  NBodyScenePayload,
+  OverlayPayload,
+  RenderVisualsPayload,
+  TrajectoryBounds,
+} from "../types";
 
 export interface SceneContext {
   gl: WebGL2RenderingContext;
@@ -14,9 +20,11 @@ export interface SceneContext {
   overlayPass: OverlayPass;
   trajectoryPass: TrajectoryPass;
   swarmPass: SwarmPass;
+  nbodyPass: NBodyPass;
   currentPreset: ScenePreset;
   currentBounds: TrajectoryBounds | null;
   renderVisuals: RenderVisualsPayload;
+  sceneMode: "ode" | "nbody";
   status: string;
 }
 
@@ -44,6 +52,7 @@ const PRESETS: Record<string, ScenePreset> = {
   duffing: { position: [30, 22, 46], target: [0, 0, 0], color: CTP_BLUE },
   "lotka-volterra": { position: [28, 26, 44], target: [0, 0, 0], color: CTP_PEACH },
   "fitzhugh-nagumo": { position: [34, 24, 52], target: [0, 0, 0], color: CTP_PINK },
+  "nbody-gpu": { position: [22, 30, 28], target: [0, 0, 0], color: CTP_YELLOW },
 };
 
 const COLORMAPS: Record<string, number> = {
@@ -231,6 +240,7 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
   const overlayPass = new OverlayPass(gl);
   const trajectoryPass = new TrajectoryPass(gl);
   const swarmPass = new SwarmPass(gl);
+  const nbodyPass = new NBodyPass(gl);
   const loop = new AnimationLoop();
   const initialPreset = PRESETS.lorenz;
 
@@ -239,6 +249,7 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
   trajectoryPass.setRenderVisuals(DEFAULT_RENDER_VISUALS);
   swarmPass.setAccentColor(initialPreset.color);
   swarmPass.setRenderVisuals(DEFAULT_RENDER_VISUALS);
+  nbodyPass.setRenderVisuals(DEFAULT_RENDER_VISUALS);
 
   const resize = () => {
     const parent = canvas.parentElement;
@@ -270,9 +281,11 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
     overlayPass,
     trajectoryPass,
     swarmPass,
+    nbodyPass,
     currentPreset: initialPreset,
     currentBounds: null,
     renderVisuals: DEFAULT_RENDER_VISUALS,
+    sceneMode: "ode",
     status: "idle",
   };
 
@@ -316,6 +329,7 @@ export function setRenderVisuals(
   ctx.renderVisuals = renderVisuals ?? DEFAULT_RENDER_VISUALS;
   ctx.trajectoryPass.setRenderVisuals(ctx.renderVisuals);
   ctx.swarmPass.setRenderVisuals(ctx.renderVisuals);
+  ctx.nbodyPass.setRenderVisuals(ctx.renderVisuals);
 }
 
 export function setTrajectoryBuffer(
@@ -327,15 +341,33 @@ export function setTrajectoryBuffer(
 ): void {
   const positions = buffer instanceof Float32Array ? buffer : Float32Array.from(buffer);
   const ages = lifetimes instanceof Float32Array ? lifetimes : Float32Array.from(lifetimes);
+  ctx.sceneMode = "ode";
   ctx.currentBounds = bounds;
   ctx.trajectoryPass.setTrajectory(positions, ages, pointCount);
   ctx.swarmPass.setTrajectory(positions, ages, pointCount);
+  ctx.nbodyPass.clear();
+}
+
+export function setNBodyScene(
+  ctx: SceneContext,
+  scene: NBodyScenePayload | null
+): void {
+  ctx.sceneMode = scene ? "nbody" : "ode";
+  ctx.currentBounds = scene?.bounds ?? null;
+  ctx.nbodyPass.setScene(scene);
+  if (scene) {
+    ctx.trajectoryPass.clear();
+    ctx.swarmPass.clear();
+  }
 }
 
 export function clearTrajectory(ctx: SceneContext): void {
-  ctx.currentBounds = null;
   ctx.trajectoryPass.clear();
   ctx.swarmPass.clear();
+}
+
+export function clearNBodyScene(ctx: SceneContext): void {
+  ctx.nbodyPass.clear();
 }
 
 export function disposeScene(ctx: SceneContext): void {
@@ -346,12 +378,15 @@ export function disposeScene(ctx: SceneContext): void {
   ctx.overlayPass.dispose();
   ctx.trajectoryPass.dispose();
   ctx.swarmPass.dispose();
+  ctx.nbodyPass.dispose();
 }
 
 function renderScene(ctx: SceneContext, dt: number): void {
   const { gl } = ctx;
-  if (ctx.renderVisuals.visualization_mode === "swarm") {
+  if (ctx.sceneMode === "ode" && ctx.renderVisuals.visualization_mode === "swarm") {
     ctx.camera.nudgeYaw(dt * 0.015);
+  } else if (ctx.sceneMode === "nbody") {
+    ctx.camera.nudgeYaw(dt * 0.008);
   }
   const aspect = ctx.canvas.width / Math.max(ctx.canvas.height, 1);
   const viewProjection = ctx.camera.update(dt, aspect);
@@ -362,7 +397,9 @@ function renderScene(ctx: SceneContext, dt: number): void {
 
   ctx.gridPass.draw(viewProjection);
   ctx.overlayPass.draw(viewProjection);
-  if (ctx.renderVisuals.visualization_mode === "swarm") {
+  if (ctx.sceneMode === "nbody") {
+    ctx.nbodyPass.draw(viewProjection);
+  } else if (ctx.renderVisuals.visualization_mode === "swarm") {
     ctx.swarmPass.draw(viewProjection, ctx.camera.getPosition());
   } else {
     ctx.trajectoryPass.draw(viewProjection);

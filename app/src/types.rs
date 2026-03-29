@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::nbody::{
-    default_nbody_config, default_body, MAX_NBODY_BODIES, MIN_NBODY_BODIES,
+    default_body, default_nbody_config, MAX_NBODY_BODIES, MIN_NBODY_BODIES,
     N_BODY_CUSTOM_TEMPLATE_ID,
 };
 

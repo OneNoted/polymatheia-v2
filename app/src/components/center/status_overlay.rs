@@ -17,12 +17,22 @@ pub fn StatusOverlay() -> Element {
         SimStatus::InvalidParams(_) => ("status-badge status-badge--diverged", "INVALID"),
         SimStatus::Unsupported(_) => ("status-badge status-badge--paused", "UNSUPPORTED"),
     };
+    let detail = match &*status {
+        SimStatus::Diverged { at_t } => Some(format!("Trajectory diverged near t={at_t:.4}")),
+        SimStatus::InvalidParams(message) | SimStatus::Unsupported(message) => {
+            Some(message.clone())
+        }
+        _ => None,
+    };
 
     rsx! {
         div { class: "status-hud",
             div { class: badge_class,
                 span { class: "status-dot" }
                 span { "{label}" }
+            }
+            if let Some(detail) = detail {
+                div { class: "panel__placeholder", "{detail}" }
             }
         }
     }
