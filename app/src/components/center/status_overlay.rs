@@ -15,6 +15,7 @@ pub fn StatusOverlay() -> Element {
         SimStatus::MaxStepsReached => ("status-badge status-badge--paused", "LIMIT"),
         SimStatus::Diverged { .. } => ("status-badge status-badge--diverged", "DIVERGED"),
         SimStatus::InvalidParams(_) => ("status-badge status-badge--diverged", "INVALID"),
+        SimStatus::Unsupported(_) => ("status-badge status-badge--paused", "UNSUPPORTED"),
     };
 
     rsx! {

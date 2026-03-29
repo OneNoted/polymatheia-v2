@@ -15,6 +15,14 @@ const COLORS: &[(&str, &str)] = &[
 #[component]
 pub fn OverlayPanel() -> Element {
     let experiment: ExperimentState = use_context();
+    if experiment.is_nbody_mode() {
+        return rsx! {
+            div { class: "panel__placeholder",
+                "Scalar overlays are disabled for the GPU celestial simulator."
+            }
+        };
+    }
+
     let overlay = experiment.overlay.read().clone();
     let enabled = overlay.is_some();
     let spec = overlay.unwrap_or_else(OverlaySpec::default);

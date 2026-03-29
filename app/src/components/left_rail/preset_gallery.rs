@@ -6,10 +6,11 @@ use crate::systems;
 #[component]
 pub fn PresetGallery() -> Element {
     let experiment: ExperimentState = use_context();
+    let presets = systems::all();
 
     rsx! {
         div { class: "preset-gallery",
-            for system in systems::all().iter() {
+            for system in presets.into_iter() {
                 {
                     let id = system.id.to_string();
                     let is_active = *experiment.system_id.read() == system.id;

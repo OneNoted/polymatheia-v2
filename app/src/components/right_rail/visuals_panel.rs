@@ -6,72 +6,80 @@ use crate::types::VisualizationMode;
 #[component]
 pub fn VisualsPanel() -> Element {
     let experiment: ExperimentState = use_context();
+    let is_nbody = experiment.is_nbody_mode();
     let render_particle_count = *experiment.render_particle_count.read();
     let visuals = experiment.render_visuals.read().clone();
 
     rsx! {
         div { class: "solver-panel",
             div { class: "form-grid",
-                label { class: "form-label", "Mode" }
-                {
-                    let mut experiment_for_mode = experiment.clone();
-                    let mode_value = match visuals.visualization_mode {
-                        VisualizationMode::Trajectory => "trajectory",
-                        VisualizationMode::Swarm => "swarm",
-                    };
-                    rsx! {
-                        select {
-                            class: "panel-select",
-                            value: mode_value,
-                            onchange: move |event| {
-                                experiment_for_mode.set_visualization_mode(&event.value());
-                            },
-                            option { value: "trajectory", "Trajectory" }
-                            option { value: "swarm", "Orbital Swarm" }
-                        }
-                    }
-                }
-                label { class: "form-label", "Path samples" }
-                {
-                    let mut experiment_for_particles = experiment.clone();
-                    rsx! {
-                        input {
-                            class: "panel-input",
-                            r#type: "number",
-                            min: "2",
-                            step: "1000",
-                            value: render_particle_count.to_string(),
-                            onchange: move |event| {
-                                if let Ok(next) = event.value().parse::<usize>() {
-                                    experiment_for_particles.set_render_particle_count(next);
-                                }
+                if !is_nbody {
+                    label { class: "form-label", "Mode" }
+                    {
+                        let mut experiment_for_mode = experiment.clone();
+                        let mode_value = match visuals.visualization_mode {
+                            VisualizationMode::Trajectory => "trajectory",
+                            VisualizationMode::Swarm => "swarm",
+                        };
+                        rsx! {
+                            select {
+                                class: "panel-select",
+                                value: mode_value,
+                                onchange: move |event| {
+                                    experiment_for_mode.set_visualization_mode(&event.value());
+                                },
+                                option { value: "trajectory", "Trajectory" }
+                                option { value: "swarm", "Orbital Swarm" }
                             }
                         }
                     }
-                }
-                if matches!(visuals.visualization_mode, VisualizationMode::Swarm) {
                     label { class: "form-label", "Swarm count" }
-                    {
-                        let mut experiment_for_swarm = experiment.clone();
-                        rsx! {
-                            div { class: "range-field",
-                                input {
-                                    class: "panel-range",
-                                    r#type: "range",
-                                    min: "12",
-                                    max: "192",
-                                    step: "4",
-                                    value: visuals.swarm_particle_count.to_string(),
-                                    oninput: move |event| {
-                                        if let Ok(next) = event.value().parse::<usize>() {
-                                            experiment_for_swarm.set_swarm_particle_count(next);
+                    if matches!(visuals.visualization_mode, VisualizationMode::Swarm) {
+                        {
+                            let mut experiment_for_swarm = experiment.clone();
+                            rsx! {
+                                div { class: "range-field",
+                                    input {
+                                        class: "panel-range",
+                                        r#type: "range",
+                                        min: "12",
+                                        max: "192",
+                                        step: "4",
+                                        value: visuals.swarm_particle_count.to_string(),
+                                        oninput: move |event| {
+                                            if let Ok(next) = event.value().parse::<usize>() {
+                                                experiment_for_swarm.set_swarm_particle_count(next);
+                                            }
                                         }
                                     }
+                                    span { class: "range-field__value", "{visuals.swarm_particle_count}" }
                                 }
-                                span { class: "range-field__value", "{visuals.swarm_particle_count}" }
+                            }
+                        }
+                    } else {
+                        div { class: "panel__placeholder", "Swarm controls appear in Orbital Swarm mode." }
+                    }
+                    label { class: "form-label", "Path samples" }
+                    {
+                        let mut experiment_for_particles = experiment.clone();
+                        rsx! {
+                            input {
+                                class: "panel-input",
+                                r#type: "number",
+                                min: "2",
+                                step: "1000",
+                                value: render_particle_count.to_string(),
+                                onchange: move |event| {
+                                    if let Ok(next) = event.value().parse::<usize>() {
+                                        experiment_for_particles.set_render_particle_count(next);
+                                    }
+                                }
                             }
                         }
                     }
+                } else {
+                    label { class: "form-label", "Render" }
+                    div { class: "panel__placeholder", "GPU orbit mode uses sampled body trails and animated heads." }
                 }
                 label { class: "form-label", "Playback speed" }
                 {
