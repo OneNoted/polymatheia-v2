@@ -1,0 +1,173 @@
+/* ==========================================================================
+   POLYMATHEIA — Layout
+   Linear-style app shell
+   ========================================================================== */
+
+.cockpit {
+  display: grid;
+  grid-template-columns: 260px 1fr 300px;
+  grid-template-rows: 48px 1fr 180px;
+  grid-template-areas:
+    "header   header    header"
+    "left     viewport  right"
+    "left     bottom    right";
+  height: 100dvh;
+  width: 100dvw;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.cockpit__header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  z-index: 100;
+  gap: 12px;
+}
+
+.header__logo {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.header__rail-toggle {
+  display: none;
+}
+
+.logo-text {
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+
+.logo-version {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.header__spacer { flex: 1; }
+.header__actions { display: flex; gap: 2px; }
+
+/* ── Left Rail ──────────────────────────────────────────────────────────── */
+
+.cockpit__left-rail {
+  grid-area: left;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  z-index: 50;
+}
+
+/* ── Viewport ───────────────────────────────────────────────────────────── */
+
+.cockpit__viewport {
+  grid-area: viewport;
+  position: relative;
+  overflow: hidden;
+  background: var(--ctp-crust);
+  z-index: 1;
+}
+
+.cockpit__viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 60px 15px rgba(17, 17, 27, 0.5);
+}
+
+/* ── Right Rail ─────────────────────────────────────────────────────────── */
+
+.cockpit__right-rail {
+  grid-area: right;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  z-index: 50;
+}
+
+/* ── Bottom Strip ───────────────────────────────────────────────────────── */
+
+.cockpit__bottom-strip {
+  grid-area: bottom;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+  z-index: 50;
+  display: grid;
+  grid-template-columns: 1fr 260px;
+}
+
+/* ── Scene Canvas ───────────────────────────────────────────────────────── */
+
+.scene-viewport { position: absolute; inset: 0; z-index: 0; }
+.scene-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* ── Rail Sections ──────────────────────────────────────────────────────── */
+
+.rail-section {
+  padding: 14px;
+}
+
+.rail-section + .rail-section {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+
+@media (max-width: 1200px) {
+  .header__rail-toggle {
+    display: inline-flex;
+  }
+  .cockpit {
+    grid-template-columns: 1fr 300px;
+    grid-template-rows: 48px 1fr 160px;
+    grid-template-areas:
+      "header   header"
+      "viewport right"
+      "bottom   bottom";
+  }
+  .cockpit__left-rail {
+    position: fixed;
+    left: 0; top: 48px; bottom: 0;
+    width: 260px;
+    transform: translateX(-100%);
+    transition: transform var(--duration-slow) var(--ease-out);
+    z-index: 200;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.3);
+  }
+  .cockpit__left-rail[data-open="true"] {
+    transform: translateX(0);
+  }
+}
+
+@media (max-width: 768px) {
+  .cockpit {
+    grid-template-columns: 1fr;
+    grid-template-rows: 48px 50vh auto auto;
+    grid-template-areas: "header" "viewport" "right" "bottom";
+  }
+  .cockpit__left-rail {
+    width: min(280px, 80vw);
+  }
+  .cockpit__right-rail {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+    max-height: 40vh;
+  }
+  .cockpit__bottom-strip { grid-template-columns: 1fr; }
+}

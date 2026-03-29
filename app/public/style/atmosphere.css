@@ -1,0 +1,80 @@
+/* ==========================================================================
+   POLYMATHEIA — Atmosphere
+   Linear-style: clean entrance, no decorative noise
+   ========================================================================== */
+
+/* Subtle fade-in on app load */
+.cockpit {
+  animation: app-enter 0.4s ease both;
+}
+
+@keyframes app-enter {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* Stagger panels */
+.cockpit__left-rail {
+  animation: panel-enter 0.35s var(--ease-out) 0.05s both;
+}
+
+.cockpit__right-rail {
+  animation: panel-enter 0.35s var(--ease-out) 0.1s both;
+}
+
+.cockpit__bottom-strip {
+  animation: panel-enter 0.35s var(--ease-out) 0.15s both;
+}
+
+@keyframes panel-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Boot overlay — simple fade, no theatrics */
+.boot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: var(--bg-app);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: boot-out 0.5s ease 0.8s forwards;
+}
+
+.boot-title {
+  font-family: var(--font-sans);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+  opacity: 0;
+  animation: boot-title-in 0.4s ease 0.15s forwards;
+}
+
+.boot-scanline {
+  display: none;
+}
+
+@keyframes boot-title-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes boot-out {
+  to { opacity: 0; visibility: hidden; }
+}
+
+/* Noise and scanline overlays — hidden in Linear style */
+.noise-overlay,
+.scanline-overlay {
+  display: none;
+}
+
+@media (max-width: 1200px) {
+  .cockpit__left-rail {
+    animation: none;
+  }
+}

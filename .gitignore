@@ -1,0 +1,9 @@
+target/
+dist/
+node_modules/
+app/public/visualizer.js
+app/public/visualizer.js.map
+.playwright-cli/
+.DS_Store
+*.swp
+*.swo

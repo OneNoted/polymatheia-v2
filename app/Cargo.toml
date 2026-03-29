@@ -1,0 +1,21 @@
+[package]
+name = "polymatheia"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "polymatheia"
+path = "src/main.rs"
+
+[dependencies]
+ode-core.workspace = true
+dioxus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+serde-wasm-bindgen.workspace = true
+web-sys.workspace = true
+js-sys.workspace = true
+gloo-timers.workspace = true
+base64.workspace = true
